@@ -222,3 +222,4 @@ fun FileManagerApp(isDark: Boolean, onToggleTheme: () -> Unit) {
             if (selectedTab == "Fichiers") {
                 FloatingActionButton(
                     onClick = { showCreateSheet = true },
+                    (ActionTile, FileListItem, FileGridItem, StorageStatsView, FtpServerView, PermissionScreen, getFileStyle, et formatSize).
