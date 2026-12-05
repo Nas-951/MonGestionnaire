@@ -156,7 +156,7 @@ private fun moveToTrash(rootDir: File, file: File): Boolean {
     } else {
         if (file.renameTo(dest)) true
         else {
-            val copied = file.copyTo(dest, overwrite = true)
+            val copied = file.copyTo(dest, overwrite = true).exists()
             if (copied) file.delete()
             copied
         }
