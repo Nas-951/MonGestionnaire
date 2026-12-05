@@ -1,0 +1,1521 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0f172a" />
+<title>Gestionnaire de Fichiers</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --text: #0f172a;
+    --text-2: #64748b;
+    --primary: #6366f1;
+    --primary-2: #8b5cf6;
+    --grad: linear-gradient(135deg, #6366f1, #8b5cf6);
+    --danger: #ef4444;
+    --border: #e2e8f0;
+    --shadow: 0 4px 16px rgba(15, 23, 42, .08);
+    --radius: 16px;
+  }
+  [data-theme="dark"] {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #172238;
+    --text: #f1f5f9;
+    --text-2: #94a3b8;
+    --border: #334155;
+    --shadow: 0 4px 16px rgba(0, 0, 0, .4);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: background .25s, color .25s;
+  }
+  button { font: inherit; border: none; background: none; color: inherit; cursor: pointer; }
+
+  /* ---------- Header ---------- */
+  header {
+    padding: env(safe-area-inset-top) 16px 12px;
+    background: var(--grad); color: #fff;
+    border-radius: 0 0 24px 24px; flex-shrink: 0;
+    box-shadow: var(--shadow);
+  }
+  .header-top { display: flex; align-items: center; gap: 10px; padding-top: 14px; }
+  .header-top h1 { font-size: 20px; font-weight: 700; flex: 1; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.15); color: #fff; font-size: 18px;
+    transition: background .2s;
+  }
+  .icon-btn:active { background: rgba(255,255,255,.3); }
+  .search-wrap { margin-top: 12px; position: relative; }
+  .search-wrap input {
+    width: 100%; padding: 12px 16px 12px 42px; border: none; border-radius: 14px;
+    background: rgba(255,255,255,.92); color: #0f172a; font-size: 15px; outline: none;
+  }
+  .search-wrap .search-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); opacity: .5; }
+  .breadcrumb {
+    display: flex; align-items: center; gap: 4px; margin-top: 12px;
+    font-size: 13px; overflow-x: auto; white-space: nowrap; padding-bottom: 2px;
+  }
+  .breadcrumb::-webkit-scrollbar { display: none; }
+  .crumb { background: none; color: rgba(255,255,255,.85); padding: 4px 6px; border-radius: 8px; font-size: 13px; }
+  .crumb.active { background: rgba(255,255,255,.22); color: #fff; font-weight: 600; }
+  .crumb-sep { opacity: .6; }
+
+  /* ---------- Categories ---------- */
+  .cats {
+    display: flex; gap: 10px; overflow-x: auto; padding: 14px 16px 4px; flex-shrink: 0;
+  }
+  .cats::-webkit-scrollbar { display: none; }
+  .cat {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-radius: 14px; background: var(--surface);
+    box-shadow: var(--shadow); font-size: 13px; font-weight: 600; color: var(--text);
+    border: 2px solid transparent; transition: border .2s;
+  }
+  .cat.active { border-color: var(--primary); }
+  .cat .cat-ic { width: 30px; height: 30px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #fff; }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 16px; flex-shrink: 0;
+  }
+  .toolbar .count { flex: 1; font-size: 13px; color: var(--text-2); font-weight: 500; }
+  .tool-btn {
+    width: 36px; height: 36px; border-radius: 10px; background: var(--surface);
+    box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; font-size: 15px;
+  }
+
+  /* ---------- File list ---------- */
+  #list { flex: 1; overflow-y: auto; padding: 4px 16px 100px; }
+  #list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; align-content: start; }
+  .empty { text-align: center; color: var(--text-2); padding: 60px 20px; }
+  .empty .big { font-size: 48px; margin-bottom: 12px; }
+
+  .item {
+    display: flex; align-items: center; gap: 12px; padding: 12px;
+    background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow);
+    margin-bottom: 10px; transition: transform .15s, background .2s; position: relative;
+    user-select: none;
+  }
+  .item:active { transform: scale(.98); }
+  .item.selected { outline: 2px solid var(--primary); }
+  .item .f-ic {
+    width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; color: #fff;
+  }
+  .item .meta { flex: 1; min-width: 0; }
+  .item .name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .item .star { font-size: 16px; opacity: .8; }
+  #list.grid .item { flex-direction: column; text-align: center; margin-bottom: 0; padding: 14px 8px; gap: 8px; }
+  #list.grid .item .meta { width: 100%; }
+  #list.grid .item .name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; }
+  #list.grid .item .sub { display: none; }
+  #list.grid .item .f-ic { width: 52px; height: 52px; font-size: 24px; }
+
+  /* ---------- FAB ---------- */
+  .fab {
+    position: fixed; right: 20px; bottom: 24px; width: 60px; height: 60px;
+    border-radius: 20px; background: var(--grad); color: #fff; font-size: 28px;
+    box-shadow: 0 8px 24px rgba(99,102,241,.45); z-index: 40;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .2s;
+  }
+  .fab:active { transform: scale(.92); }
+
+  /* ---------- Bottom nav ---------- */
+  nav.bottom {
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); z-index: 30;
+  }
+  nav.bottom button {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-size: 10px; color: var(--text-2); padding: 6px 0; border-radius: 12px; font-weight: 600;
+  }
+  nav.bottom button .bi { font-size: 20px; }
+  nav.bottom button.active { color: var(--primary); }
+
+  /* ---------- Sheets / dialogs ---------- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,42,.5); z-index: 50;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface);
+    border-radius: 24px 24px 0 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+    z-index: 60; transform: translateY(100%); transition: transform .25s;
+  }
+  .sheet.show { transform: translateY(0); }
+  .sheet h3 { font-size: 17px; margin-bottom: 14px; }
+  .sheet .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sheet .actions button {
+    display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: 14px;
+    background: var(--surface-2); font-size: 14px; font-weight: 600; text-align: left;
+  }
+  .sheet .actions button.danger { color: var(--danger); }
+  .sheet input[type="text"] {
+    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-size: 15px; outline: none; margin-bottom: 14px;
+  }
+  .sheet input[type="text"]:focus { border-color: var(--primary); }
+  .sheet .row-btns { display: flex; gap: 10px; }
+  .btn {
+    flex: 1; padding: 13px; border-radius: 12px; font-weight: 700; font-size: 14px;
+    background: var(--grad); color: #fff;
+  }
+  .btn.ghost { background: var(--surface-2); color: var(--text); border: 1.5px solid var(--border); }
+  .paste-bar {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 90px; z-index: 45;
+    display: none; align-items: center; gap: 12px; padding: 10px 10px 10px 18px;
+    background: var(--text); color: var(--bg); border-radius: 30px; font-size: 13px; font-weight: 600;
+    box-shadow: var(--shadow);
+  }
+  .paste-bar.show { display: flex; }
+  .paste-bar button {
+    background: var(--grad); color: #fff; padding: 8px 16px; border-radius: 20px; font-weight: 700;
+  }
+  .toast {
+    position: fixed; bottom: 160px; left: 50%; transform: translateX(-50%) translateY(10px);
+    background: var(--text); color: var(--bg); padding: 10px 20px; border-radius: 24px;
+    font-size: 13px; font-weight: 600; opacity: 0; transition: all .25s; z-index: 80; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .details-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; }
+  .details-grid .k { color: var(--text-2); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <h1 id="title">Mes Fichiers</h1>
+    <button class="icon-btn" id="btnPasteMode" title="Sélection">☑️</button>
+    <button class="icon-btn" id="btnTheme" title="Thème">🌙</button>
+    <button class="icon-btn" id="btnSettings" title="Paramètres">⚙️</button>
+  </div>
+  <div class="search-wrap">
+    <span class="search-ic">🔍</span>
+    <input id="search" type="search" placeholder="Rechercher des fichiers..." />
+  </div>
+  <div class="breadcrumb" id="breadcrumb"></div>
+</header>
+
+<div class="cats" id="cats"></div>
+
+<div class="toolbar">
+  <span class="count" id="count"></span>
+  <button class="tool-btn" id="btnHidden" title="Fichiers cachés">👁️</button>
+  <button class="tool-btn" id="btnSort" title="Trier">↕️</button>
+  <button class="tool-btn" id="btnView" title="Vue">🔲</button>
+</div>
+
+<div id="list"></div>
+
+<button class="fab" id="fab">＋</button>
+
+<div class="paste-bar" id="pasteBar">
+  <span id="pasteLabel"></span>
+  <button id="btnPaste">Coller</button>
+  <button id="btnCancelClip" style="background:transparent;color:inherit;padding:8px 6px;">✕</button>
+</div>
+
+<nav class="bottom">
+  <button data-tab="files" class="active"><span class="bi">📁</span>Fichiers</button>
+  <button data-tab="ftp"><span class="bi">🌐</span>FTP</button>
+  <button data-tab="recent"><span class="bi">🕘</span>Récents</button>
+  <button data-tab="favorites"><span class="bi">⭐</span>Favoris</button>
+  <button data-tab="trash"><span class="bi">🗑️</span>Corbeille</button>
+  <button data-tab="storage"><span class="bi">📊</span>Stockage</button>
+</nav>
+
+<div class="overlay" id="overlay"></div>
+
+<div class="sheet" id="createSheet">
+  <h3>Créer / Importer</h3>
+  <div class="actions">
+    <button id="mkFolder">📁 Nouveau dossier</button>
+    <button id="mkFile">📄 Nouveau fichier</button>
+    <button id="importFile">📥 Importer un fichier</button>
+    <button id="mkNote">📝 Nouvelle note</button>
+  </div>
+  <div class="row-btns" style="margin-top:14px;">
+    <button class="btn ghost" data-close>Annuler</button>
+  </div>
+</div>
+
+<div class="sheet" id="ctxSheet">
+  <h3 id="ctxName">Fichier</h3>
+  <div class="actions">
+    <button data-act="open">↗️ Ouvrir</button>
+    <button data-act="rename">✏️ Renommer</button>
+    <button data-act="copy">📋 Copier</button>
+    <button data-act="cut">✂️ Couper</button>
+    <button data-act="star">⭐ Favori</button>
+    <button data-act="details">ℹ️ Détails</button>
+    <button data-act="zip">📦 Compresser (zip)</button>
+    <button data-act="unzip" style="display:none">📂 Extraire l'archive</button>
+    <button data-act="export">📤 Exporter</button>
+    <button data-act="delete" class="danger">🗑️ Supprimer</button>
+  </div>
+  <div class="row-btns" style="margin-top:14px;">
+    <button class="btn ghost" data-close>Fermer</button>
+  </div>
+</div>
+
+<div class="sheet" id="ftpSheet">
+  <h3 id="ftpTitle">Connexion serveur</h3>
+  <select id="ftpProto" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface-2);color:var(--text);font-size:15px;margin-bottom:10px;">
+    <option value="ftp">FTP (port 21)</option>
+    <option value="ftpes">FTPS (FTP + TLS)</option>
+    <option value="sftp">SFTP / SSH (port 22)</option>
+    <option value="webdav">WebDAV / HTTPS (Nextcloud, NAS)</option>
+    <option value="smb">SMB / Windows (partage réseau)</option>
+  </select>
+  <input type="text" id="ftpHost" placeholder="Adresse du serveur (ex : 192.168.1.10)" />
+  <input type="text" id="ftpPort" placeholder="Port (21)" value="21" inputmode="numeric" />
+  <input type="text" id="ftpUser" placeholder="Utilisateur (anonyme)" value="anonymous" />
+  <input type="password" id="ftpPass" placeholder="Mot de passe" />
+  <div class="row-btns">
+    <button class="btn ghost" data-close>Annuler</button>
+    <button class="btn" id="ftpConnect">Connexion</button>
+  </div>
+  <p style="font-size:12px;color:var(--text-2);margin-top:12px;">
+    Dans l'APK, la connexion passe par <code>AndroidFileBridge</code> (sockets natifs). Sans pont natif, un serveur de démonstration est simulé.
+  </p>
+</div>
+
+<div class="sheet" id="archiveSheet">
+  <h3 id="archiveName">Archive</h3>
+  <div id="archiveList" style="max-height:40vh;overflow:auto;margin-bottom:6px;"></div>
+  <div class="row-btns">
+    <button class="btn ghost" data-close>Fermer</button>
+    <button class="btn" id="archiveExtract">📦 Extraire ici</button>
+  </div>
+</div>
+
+<div class="sheet" id="editorSheet">
+  <h3 id="editorName">Éditeur</h3>
+  <textarea id="editorArea" style="width:100%;min-height:180px;padding:12px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface-2);color:var(--text);font:13px/1.5 monospace;resize:vertical;"></textarea>
+  <div class="row-btns" style="margin-top:12px;">
+    <button class="btn ghost" data-close>Annuler</button>
+    <button class="btn" id="editorSave">💾 Enregistrer</button>
+  </div>
+</div>
+
+<div class="sheet" id="serverSheet">
+  <h3>📡 Serveur FTP intégré</h3>
+  <div id="serverStatus" style="font-size:14px;margin-bottom:14px;">Serveur arrêté</div>
+  <div class="row-btns">
+    <button class="btn" id="serverToggle">▶️ Démarrer</button>
+    <button class="btn ghost" data-close>Fermer</button>
+  </div>
+  <p style="font-size:12px;color:var(--text-2);margin-top:12px;">
+    En APK, démarre un vrai serveur FTP (Apache MINA FTPSERVER) via <code>AndroidFileBridge.startFtpServer()</code> : un PC du même réseau pourra se connecter à l'adresse affichée.
+  </p>
+</div>
+
+<div class="sheet" id="inputSheet">
+  <h3 id="inputTitle">Nom</h3>
+  <input type="text" id="inputField" placeholder="Nom..." />
+  <div class="row-btns">
+    <button class="btn ghost" data-close>Annuler</button>
+    <button class="btn" id="inputOk">Valider</button>
+  </div>
+</div>
+
+<div class="sheet" id="detailsSheet">
+  <h3>Détails</h3>
+  <div class="details-grid" id="detailsGrid"></div>
+  <div class="row-btns" style="margin-top:16px;">
+    <button class="btn ghost" data-close>Fermer</button>
+  </div>
+</div>
+
+<div class="sheet" id="sortSheet">
+  <h3>Trier par</h3>
+  <div class="actions" id="sortActions">
+    <button data-sort="name">🔤 Nom</button>
+    <button data-sort="date">📅 Date</button>
+    <button data-sort="size">💾 Taille</button>
+    <button data-sort="type">🏷️ Type</button>
+  </div>
+  <div class="row-btns" style="margin-top:14px;">
+    <button class="btn ghost" data-close>Fermer</button>
+  </div>
+</div>
+
+<div class="sheet" id="settingsSheet">
+  <h3>Paramètres</h3>
+  <div class="actions">
+    <button id="setTheme">🌓 Thème clair / sombre</button>
+    <button id="setServer">📡 Serveur FTP intégré</button>
+    <button id="setReset" class="danger">♻️ Réinitialiser les données</button>
+  </div>
+  <p style="font-size:12px;color:var(--text-2);margin-top:14px;">
+    Les données sont enregistrées localement sur l'appareil. Dans l'APK, branchez l'accès natif au stockage via l'interface <code>AndroidFileBridge</code>.
+  </p>
+  <div class="row-btns" style="margin-top:14px;">
+    <button class="btn ghost" data-close>Fermer</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+/* ================= Données ================= */
+const LS_KEY = 'fm_data_v1';
+const now = () => Date.now();
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function defaultData() {
+  const root = 'root';
+  const dirs = {};
+  const mk = (id, name, parent) => { dirs[id] = { id, name, parent, type: 'dir', created: now() }; return id; };
+  mk('pictures', 'Pictures', root);
+  mk('music', 'Music', root);
+  mk('documents', 'Documents', root);
+  mk('downloads', 'Download', root);
+  mk('movies', 'Movies', root);
+  const files = [
+    { id: uid(), name: 'Bienvenue.txt', parent: root, type: 'file', kind: 'text', size: 480, modified: now(), content: 'Bienvenue dans votre gestionnaire de fichiers !\n\n- Appuyez longuement (ou clic droit) sur un élément pour le menu.\n- Utilisez ✂️ / 📋 puis Coller pour déplacer.\n- ⭐ ajoute aux favoris.', starred: true },
+    { id: uid(), name: 'vacances.jpg', parent: 'pictures', type: 'file', kind: 'image', size: 2480000, modified: now() - 86400000 * 3 },
+    { id: uid(), name: 'capture.png', parent: 'pictures', type: 'file', kind: 'image', size: 820000, modified: now() - 86400000 },
+    { id: uid(), name: 'chanson.mp3', parent: 'music', type: 'file', kind: 'audio', size: 5600000, modified: now() - 86400000 * 10 },
+    { id: uid(), name: 'rapport.pdf', parent: 'documents', type: 'file', kind: 'pdf', size: 1240000, modified: now() - 86400000 * 2, starred: true },
+    { id: uid(), name: 'budget.xlsx', parent: 'documents', type: 'file', kind: 'sheet', size: 340000, modified: now() - 86400000 * 5 },
+    { id: uid(), name: 'notes.txt', parent: 'documents', type: 'file', kind: 'text', size: 1200, modified: now() - 3600000, content: 'Ma liste de courses :\n- pommes\n- pain' },
+    { id: uid(), name: 'app-release.apk', parent: 'downloads', type: 'file', kind: 'apk', size: 18400000, modified: now() - 7200000 },
+    { id: uid(), name: 'film.mp4', parent: 'movies', type: 'file', kind: 'video', size: 734000000, modified: now() - 86400000 * 7 }
+  ];
+  return { dirs, files, trash: [], history: [], clip: null };
+}
+
+let data;
+try {
+  const raw = localStorage.getItem(LS_KEY);
+  data = raw ? JSON.parse(raw) : defaultData();
+  if (!data || !data.dirs || !data.files) data = defaultData();
+} catch (e) { data = defaultData(); }
+if (!Array.isArray(data.trash)) data.trash = [];
+
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(data)); }
+  catch (e) { /* quota */ }
+}
+
+/* ================= État ================= */
+let state = {
+  tab: 'files',
+  cwd: 'root',
+  view: 'list',
+  sort: 'name',
+  asc: true,
+  cat: 'all',
+  search: '',
+  showHidden: true,
+  sysCwd: null,
+  ftp: { connected: false, host: '', port: 21, user: '', pass: '', cwd: '/', items: [], native: false }
+};
+
+/* Arborescence système simulée (démo sans pont natif) */
+const SYS_DEMO = {
+  '/': [
+    { name: 'acct', dir: true }, { name: 'bin', dir: true }, { name: 'bugreport', dir: true },
+    { name: 'cache', dir: true }, { name: 'config', dir: true }, { name: 'data', dir: true },
+    { name: 'dev', dir: true }, { name: 'etc', dir: true, hidden: false }, { name: 'odm', dir: true },
+    { name: 'proc', dir: true }, { name: 'product', dir: true }, { name: 'sbin', dir: true },
+    { name: 'sdcard', dir: true }, { name: 'storage', dir: true }, { name: 'system', dir: true },
+    { name: 'system_ext', dir: true }, { name: 'vendor', dir: true },
+    { name: '.file_contexts.bin', size: 24100, mtime: now() - 86400000 * 30 },
+    { name: 'build.prop', size: 12400, mtime: now() - 86400000 * 30 },
+    { name: 'ueventd.rc', size: 4300, mtime: now() - 86400000 * 30 }
+  ],
+  '/system': [
+    { name: 'app', dir: true }, { name: 'bin', dir: true }, { name: 'etc', dir: true },
+    { name: 'fonts', dir: true }, { name: 'framework', dir: true }, { name: 'lib', dir: true },
+    { name: 'lib64', dir: true }, { name: 'priv-app', dir: true }, { name: 'usr', dir: true },
+    { name: 'xbin', dir: true },
+    { name: '.ext', dir: true, hidden: true }, { name: 'build.prop', size: 9800, mtime: now() - 86400000 * 30 }
+  ],
+  '/system/etc': [
+    { name: 'hosts', size: 128, mtime: now() - 86400000 * 30 },
+    { name: '.security_config', size: 4200, mtime: now() - 86400000 * 30, hidden: true }
+  ],
+  '/data': [
+    { name: 'app', dir: true }, { name: 'data', dir: true }, { name: 'dalvik-cache', dir: true },
+    { name: 'local', dir: true }, { name: 'misc', dir: true }, { name: 'system', dir: true },
+    { name: '.recovery_info', size: 512, mtime: now() - 86400000, hidden: true }
+  ],
+  '/etc': [
+    { name: 'hosts', size: 128, mtime: now() - 86400000 * 30 }
+  ],
+  '/storage': [
+    { name: 'emulated', dir: true }, { name: 'self', dir: true }
+  ]
+};
+
+/* ================= Helpers ================= */
+const KIND = {
+  dir:   { icon: '📁', bg: '#6366f1' },
+  image: { icon: '🖼️', bg: '#10b981' },
+  video: { icon: '🎬', bg: '#f43f5e' },
+  audio: { icon: '🎵', bg: '#f59e0b' },
+  pdf:   { icon: '📕', bg: '#ef4444' },
+  text:  { icon: '📄', bg: '#3b82f6' },
+  sheet: { icon: '📊', bg: '#22c55e' },
+  apk:   { icon: '🤖', bg: '#34d399' },
+  archive:{ icon: '🗜️', bg: '#f97316' },
+  code:  { icon: '💻', bg: '#8b5cf6' },
+  other: { icon: '📦', bg: '#94a3b8' }
+};
+
+function extOf(name) { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; }
+
+function kindOf(f) {
+  const e = extOf(f.name);
+  if (['jpg','jpeg','png','gif','webp','svg','bmp','heic'].includes(e)) return 'image';
+  if (['mp4','mkv','avi','mov','webm','3gp'].includes(e)) return 'video';
+  if (['mp3','wav','ogg','flac','m4a','aac'].includes(e)) return 'audio';
+  if (e === 'pdf') return 'pdf';
+  if (['txt','md','log'].includes(e)) return 'text';
+  if (['xlsx','xls','csv'].includes(e)) return 'sheet';
+  if (['docx','doc','pptx','ppt'].includes(e)) return 'other';
+  if (e === 'apk') return 'apk';
+  if (['zip','rar','7z','tar','gz','tgz','bz2','xz','iso','img','cab','deb','rpm','jar'].includes(e)) return 'archive';
+  if (['js','ts','html','css','json','py','java','kt','xml'].includes(e)) return 'code';
+  return 'other';
+}
+
+function fmtSize(b) {
+  if (b == null) return '';
+  if (b < 1024) return b + ' o';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' Ko';
+  if (b < 1073741824) return (b / 1048576).toFixed(1) + ' Mo';
+  return (b / 1073741824).toFixed(2) + ' Go';
+}
+function fmtDate(ts) {
+  const d = new Date(ts);
+  return d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+function pathOf(id) {
+  const chain = [];
+  let cur = id;
+  while (cur) {
+    const d = data.dirs[cur];
+    if (!d) break;
+    chain.unshift(d);
+    cur = d.parent;
+  }
+  return chain;
+}
+function dirName(id) { return id === 'root' ? 'Stockage interne' : (data.dirs[id] ? data.dirs[id].name : '?'); }
+function uniqueName(parent, name) {
+  let n = name, i = 1;
+  const taken = new Set([
+    ...Object.values(data.dirs).filter(d => d.parent === parent).map(d => d.name.toLowerCase()),
+    ...data.files.filter(f => f.parent === parent).map(f => f.name.toLowerCase())
+  ]);
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  while (taken.has(n.toLowerCase())) { n = base + ' (' + i + ')' + ext; i++; }
+  return n;
+}
+function wouldLoop(dirId, target) {
+  let cur = target;
+  while (cur) { if (cur === dirId) return true; const d = data.dirs[cur]; cur = d ? d.parent : null; }
+  return false;
+}
+
+/* ================= DOM ================= */
+const $ = id => document.getElementById(id);
+const listEl = $('list'), bcEl = $('breadcrumb'), countEl = $('count'), catsEl = $('cats');
+const overlay = $('overlay'), toastEl = $('toast');
+
+function openSheet(id) { overlay.classList.add('show'); $(id).classList.add('show'); }
+function closeSheets() {
+  overlay.classList.remove('show');
+  document.querySelectorAll('.sheet').forEach(s => s.classList.remove('show'));
+}
+overlay.addEventListener('click', closeSheets);
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+}
+
+/* Prompt personnalisé */
+let inputCb = null;
+function askInput(title, value, cb) {
+  $('inputTitle').textContent = title;
+  $('inputField').value = value || '';
+  inputCb = cb;
+  openSheet('inputSheet');
+  setTimeout(() => $('inputField').focus(), 250);
+}
+$('inputOk').addEventListener('click', () => {
+  const v = $('inputField').value.trim();
+  if (v && inputCb) inputCb(v);
+  inputCb = null;
+  closeSheets();
+});
+$('inputField').addEventListener('keydown', e => { if (e.key === 'Enter') $('inputOk').click(); });
+
+/* ================= Rendu ================= */
+function isHidden(name) { return name.startsWith('.'); }
+
+function getChildren(dirId) {
+  let dirs = Object.values(data.dirs).filter(d => d.parent === dirId);
+  let files = data.files.filter(f => f.parent === dirId);
+  if (!state.showHidden) {
+    dirs = dirs.filter(d => !isHidden(d.name));
+    files = files.filter(f => !isHidden(f.name));
+  }
+  return sortItems(dirs.map(d => ({ ...d, isDir: true })).concat(files.map(f => ({ ...f, isDir: false }))));
+}
+
+function sortItems(items) {
+  const s = state.sort, a = state.asc;
+  items.sort((x, y) => {
+    if (x.isDir !== y.isDir) return x.isDir ? -1 : 1;
+    let r = 0;
+    if (s === 'name') r = x.name.localeCompare(y.name, 'fr', { numeric: true });
+    else if (s === 'date') r = (x.modified || x.created || 0) - (y.modified || y.created || 0);
+    else if (s === 'size') r = (x.size || 0) - (y.size || 0);
+    else if (s === 'type') r = kindOf(x).localeCompare(kindOf(y)) || x.name.localeCompare(y.name);
+    return a ? r : -r;
+  });
+  return items;
+}
+
+function matches(item) {
+  if (!state.search) return true;
+  return item.name.toLowerCase().includes(state.search.toLowerCase());
+}
+
+function itemsForTab() {
+  if (state.tab === 'recent') {
+    return data.files.slice().sort((a, b) => (b.modified || 0) - (a.modified || 0)).slice(0, 20);
+  }
+  if (state.tab === 'favorites') {
+    return data.files.filter(f => f.starred);
+  }
+  if (state.cat === 'sysroot') return sysChildren(state.sysCwd || '/');
+  if (state.cat !== 'all') return data.files.filter(f => kindOf(f) === state.cat);
+  return getChildren(state.cwd);
+}
+
+function render() {
+  $('fab').style.display = '';
+  document.querySelectorAll('nav.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+
+  catsEl.style.display = (state.tab === 'files') ? 'flex' : 'none';
+  $('title').textContent =
+    state.tab === 'recent' ? 'Récents' :
+    state.tab === 'favorites' ? 'Favoris' :
+    state.tab === 'trash' ? 'Corbeille' :
+    state.tab === 'ftp' ? 'Serveurs' :
+    state.tab === 'storage' ? 'Stockage' : 'Mes Fichiers';
+
+  /* Fil d'Ariane */
+  bcEl.innerHTML = '';
+  if (state.tab === 'files' && state.cat === 'sysroot') {
+    const parts = (state.sysCwd || '/').split('/').filter(Boolean);
+    const crumbs = [{ p: '/', n: '⚙️ Racine /' }].concat(parts.map((p, i) => ({ p: '/' + parts.slice(0, i + 1).join('/'), n: p })));
+    crumbs.forEach((c, i) => {
+      if (i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep'; sep.textContent = '›';
+        bcEl.appendChild(sep);
+      }
+      const b = document.createElement('button');
+      b.className = 'crumb' + (i === crumbs.length - 1 ? ' active' : '');
+      b.textContent = c.n;
+      b.addEventListener('click', () => sysGo(c.p));
+      bcEl.appendChild(b);
+    });
+  } else if (state.tab === 'files' && state.cat === 'all') {
+    const chain = [{ id: 'root', name: 'Stockage interne' }].concat(pathOf(state.cwd).slice(1));
+    chain.forEach((d, i) => {
+      if (i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep'; sep.textContent = '›';
+        bcEl.appendChild(sep);
+      }
+      const b = document.createElement('button');
+      b.className = 'crumb' + (i === chain.length - 1 ? ' active' : '');
+      b.textContent = d.name;
+      b.addEventListener('click', () => { state.cwd = d.id; render(); });
+      bcEl.appendChild(b);
+    });
+  }
+
+  /* Catégories */
+  if (state.tab === 'files') {
+    const cats = [
+      ['all', 'Tout', '🗂️', '#6366f1'],
+      ['image', 'Images', '🖼️', '#10b981'],
+      ['video', 'Vidéos', '🎬', '#f43f5e'],
+      ['audio', 'Audio', '🎵', '#f59e0b'],
+      ['pdf', 'PDF', '📕', '#ef4444'],
+      ['text', 'Docs', '📄', '#3b82f6'],
+      ['apk', 'APK', '🤖', '#34d399'],
+      ['sysroot', 'Racine /', '⚙️', '#475569']
+    ];
+    catsEl.innerHTML = '';
+    cats.forEach(([id, label, ic, color]) => {
+      const b = document.createElement('button');
+      b.className = 'cat' + (state.cat === id ? ' active' : '');
+      b.innerHTML = '<span class="cat-ic" style="background:' + color + '">' + ic + '</span>' + label;
+      b.addEventListener('click', () => {
+        state.cat = id;
+        if (id === 'sysroot' && !state.sysCwd) state.sysCwd = '/';
+        render();
+      });
+      catsEl.appendChild(b);
+    });
+  }
+
+  /* Liste */
+  let items = itemsForTab().filter(matches);
+  listEl.className = state.view === 'grid' ? 'grid' : '';
+
+  if (state.tab === 'storage') { renderStorage(); return; }
+  if (state.tab === 'ftp') { renderFtp(); return; }
+  if (state.tab === 'trash') { renderTrash(); return; }
+
+  countEl.textContent = items.length + ' élément' + (items.length > 1 ? 's' : '') +
+    (state.search ? ' trouvé' + (items.length > 1 ? 's' : '') : '');
+
+  listEl.innerHTML = '';
+  if (!items.length) {
+    listEl.innerHTML = '<div class="empty"><div class="big">' +
+      (state.search ? '🔍' : state.tab === 'favorites' ? '⭐' : '📂') +
+      '</div>' + (state.search ? 'Aucun résultat' : 'Dossier vide') + '</div>';
+    return;
+  }
+
+  items.forEach(item => {
+    const kind = item.isDir ? 'dir' : kindOf(item);
+    const k = KIND[kind];
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML =
+      '<div class="f-ic" style="background:' + k.bg + '">' + k.icon + '</div>' +
+      '<div class="meta"><div class="name"></div><div class="sub"></div></div>' +
+      (item.starred ? '<span class="star">⭐</span>' : '');
+    el.querySelector('.name').textContent = item.name + (isHidden(item.name) ? ' ⁿ' : '');
+    el.querySelector('.sub').textContent = item.sys
+      ? ((item.isDir ? 'Dossier système' : fmtSize(item.size)) + (isHidden(item.name) ? ' · caché' : ''))
+      : item.isDir
+      ? (Object.values(data.dirs).filter(d => d.parent === item.id).length + ' dossiers, ' +
+         data.files.filter(f => f.parent === item.id).length + ' fichiers')
+      : fmtSize(item.size) + ' · ' + fmtDate(item.modified || item.created);
+
+    let pressTimer = null, longPress = false;
+    const startPress = () => {
+      longPress = false;
+      pressTimer = setTimeout(() => { longPress = true; openCtx(item); }, 500);
+    };
+    const cancelPress = () => clearTimeout(pressTimer);
+    el.addEventListener('touchstart', startPress, { passive: true });
+    el.addEventListener('touchend', cancelPress);
+    el.addEventListener('touchmove', cancelPress);
+    el.addEventListener('contextmenu', e => { e.preventDefault(); openCtx(item); });
+    el.addEventListener('click', () => {
+      if (longPress) { longPress = false; return; }
+      if (item.sys) {
+        if (item.isDir) sysGo(item.sysPath); else sysOpen(item);
+        return;
+      }
+      if (item.isDir) { state.cwd = item.id; state.cat = 'all'; state.search = ''; $('search').value = ''; render(); }
+      else openFile(item);
+    });
+    listEl.appendChild(el);
+  });
+}
+
+function renderStorage() {
+  countEl.textContent = '';
+  const total = 32 * 1073741824; // 32 Go simulés
+  const used = data.files.reduce((s, f) => s + (f.size || 0), 0);
+  const groups = {};
+  data.files.forEach(f => { const k = kindOf(f); groups[k] = (groups[k] || 0) + (f.size || 0); });
+  const colors = { image: '#10b981', video: '#f43f5e', audio: '#f59e0b', pdf: '#ef4444', text: '#3b82f6', sheet: '#22c55e', apk: '#34d399', code: '#8b5cf6', other: '#94a3b8' };
+  let html = '<div style="background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-bottom:14px;">' +
+    '<div style="font-size:14px;color:var(--text-2);margin-bottom:6px">Stockage interne</div>' +
+    '<div style="font-size:26px;font-weight:800">' + fmtSize(used) + ' <span style="font-size:14px;color:var(--text-2);font-weight:500">/ 32 Go</span></div>' +
+    '<div style="height:14px;border-radius:8px;background:var(--border);margin-top:14px;overflow:hidden;display:flex">';
+  Object.keys(groups).forEach(k => {
+    const pct = (groups[k] / total) * 100;
+    if (pct > 0.05) html += '<div style="width:' + Math.max(pct, 1) + '%;background:' + colors[k] + '"></div>';
+  });
+  html += '</div></div>';
+  Object.keys(groups).sort((a, b) => groups[b] - groups[a]).forEach(k => {
+    html += '<div class="item"><div class="f-ic" style="background:' + colors[k] + '">' + KIND[k].icon + '</div>' +
+      '<div class="meta"><div class="name">' + ({ image: 'Images', video: 'Vidéos', audio: 'Audio', pdf: 'PDF', text: 'Documents texte', sheet: 'Tableurs', apk: 'Applications', archive: 'Archives', code: 'Code', other: 'Autres' }[k] || k) + '</div>' +
+      '<div class="sub">' + fmtSize(groups[k]) + ' · ' + ((groups[k] / total) * 100).toFixed(1) + ' %</div></div></div>';
+  });
+  listEl.innerHTML = html;
+}
+
+/* ================= Racine système ================= */
+function sysBridge() {
+  const b = window.AndroidFileBridge;
+  if (b && typeof b.listRoot === 'function') return b;
+  return null;
+}
+
+function sysChildren(path) {
+  let entries;
+  if (sysBridge()) {
+    /* Natif : le résultat arrive via AndroidFileBridge.listRootResult(json) */
+    sysBridge().listRoot(path);
+    entries = null;
+  } else {
+    entries = SYS_DEMO[path];
+  }
+  if (entries == null) return [];
+  let list = entries.map(e => ({
+    name: e.name, isDir: !!e.dir, size: e.size || 0,
+    modified: e.mtime || now(), sys: true, sysPath: (path === '/' ? '' : path) + '/' + e.name
+  }));
+  if (!state.showHidden) list = list.filter(x => !isHidden(x.name));
+  return sortItems(list);
+}
+
+function sysGo(path) {
+  if (sysBridge()) {
+    sysBridge().listRoot(path);
+    return;
+  }
+  if (!SYS_DEMO[path]) { toast('Dossier système non simulé (démo)'); return; }
+  state.sysCwd = path;
+  state.search = '';
+  $('search').value = '';
+  render();
+}
+
+function sysOpen(item) {
+  const b = sysBridge();
+  if (b && typeof b.openRootFile === 'function') { b.openRootFile(item.sysPath); return; }
+  toast('Lecture système nécessite l\'APK (pont natif + root)');
+}
+
+/* ================= Actions fichiers ================= */
+function openFile(f) {
+  if (f.kind === 'text') {
+    openEditor(f);
+    return;
+  }
+  if (f.kind === 'archive') {
+    openArchive(f);
+    return;
+  }
+  if (window.AndroidFileBridge && typeof window.AndroidFileBridge.open === 'function') {
+    window.AndroidFileBridge.open(f.id);
+    return;
+  }
+  toast('Aperçu non disponible : ' + extOf(f.name).toUpperCase());
+}
+
+function openCtx(item) {
+  $('ctxName').textContent = item.name;
+  const sheet = $('ctxSheet');
+  sheet.dataset.target = item.id;
+  sheet.dataset.isDir = item.isDir ? '1' : '0';
+  sheet.querySelector('[data-act="star"]').textContent = item.starred ? '💔 Retirer favori' : '⭐ Favori';
+  sheet.querySelector('[data-act="export"]').style.display = item.isDir ? 'none' : '';
+  sheet.querySelector('[data-act="unzip"]').style.display = (!item.isDir && kindOf(item) === 'archive') ? '' : 'none';
+  openSheet('ctxSheet');
+}
+
+$('ctxSheet').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const id = $('ctxSheet').dataset.target;
+  const isDir = $('ctxSheet').dataset.isDir === '1';
+  closeSheets();
+  const act = btn.dataset.act;
+
+  if (isDir) {
+    const d = data.dirs[id];
+    if (!d) return;
+    if (act === 'open') { state.cwd = id; state.cat = 'all'; render(); return; }
+    if (act === 'rename') return askInput('Renommer le dossier', d.name, v => { d.name = uniqueName(d.parent, v); save(); render(); toast('Dossier renommé'); });
+    if (act === 'copy' || act === 'cut') { data.clip = { id: id, dir: true, mode: act }; save(); showPaste(); return; }
+    if (act === 'star') { d.starred = !d.starred; save(); render(); return; }
+    if (act === 'details') {
+      openSheet('detailsSheet');
+      const n = countTree(id);
+      $('detailsGrid').innerHTML =
+        '<span class="k">Nom</span><span></span><span class="k">Chemin</span><span></span><span class="k">Contenu</span><span>' + n.files + ' fichiers, ' + n.dirs + ' dossiers</span><span class="k">Taille</span><span>' + fmtSize(n.size) + '</span><span class="k">Créé le</span><span>' + fmtDate(d.created) + '</span>';
+      const spans = $('detailsGrid').querySelectorAll('span:not(.k)');
+      spans[0].textContent = d.name;
+      spans[1].textContent = '/' + pathOf(id).map(x => x.name).join('/');
+      return;
+    }
+    if (act === 'delete') return confirmDelete('le dossier « ' + d.name + ' »', () => { trashMove(d, true); render(); toast('Dossier mis à la corbeille'); });
+    if (act === 'zip') return zipItem(d, true);
+    return;
+  }
+
+  const f = data.files.find(x => x.id === id);
+  if (!f) return;
+  if (act === 'open') { openFile(f); return; }
+  if (act === 'rename') return askInput('Renommer', f.name, v => { f.name = uniqueName(f.parent, v); f.modified = now(); save(); render(); toast('Fichier renommé'); });
+  if (act === 'copy' || act === 'cut') { data.clip = { id: id, dir: false, mode: act }; save(); showPaste(); return; }
+  if (act === 'star') { f.starred = !f.starred; save(); render(); return; }
+  if (act === 'details') {
+    openSheet('detailsSheet');
+    $('detailsGrid').innerHTML =
+      '<span class="k">Nom</span><span></span><span class="k">Type</span><span>' + extOf(f.name).toUpperCase() + '</span>' +
+      '<span class="k">Taille</span><span>' + fmtSize(f.size) + '</span>' +
+      '<span class="k">Modifié</span><span>' + fmtDate(f.modified) + '</span>' +
+      '<span class="k">Emplacement</span><span></span>';
+    const fSpans = $('detailsGrid').querySelectorAll('span:not(.k)');
+    fSpans[0].textContent = f.name;
+    fSpans[3].textContent = '/' + pathOf(f.parent).map(x => x.name).join('/');
+    return;
+  }
+  if (act === 'export') {
+    if (window.AndroidFileBridge && typeof window.AndroidFileBridge.exportFile === 'function') { window.AndroidFileBridge.exportFile(f.id); return; }
+    try {
+      const content = f.content != null ? f.content : ('Fichier: ' + f.name + '\nTaille: ' + fmtSize(f.size));
+      const blob = new Blob([content], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      toast('Export lancé');
+    } catch (err) { toast('Export impossible'); }
+    return;
+  }
+  if (act === 'delete') return confirmDelete('le fichier « ' + f.name + ' »', () => {
+    trashMove(f, false); render(); toast('Fichier mis à la corbeille');
+  });
+  if (act === 'zip') return zipItem(f, false);
+  if (act === 'unzip') return unzipItem(f);
+});
+
+function confirmDelete(label, cb) {
+  askInput('Tapez OUI pour supprimer ' + label, '', v => {
+    if (v.toUpperCase() === 'OUI') cb();
+    else toast('Suppression annulée');
+  });
+}
+
+function deleteDir(id) {
+  Object.values(data.dirs).filter(d => d.parent === id).forEach(d => deleteDir(d.id));
+  data.files = data.files.filter(f => f.parent !== id);
+  delete data.dirs[id];
+}
+function countTree(id) {
+  let files = 0, dirs = 0, size = 0;
+  Object.values(data.dirs).filter(d => d.parent === id).forEach(d => { dirs++; const r = countTree(d.id); files += r.files; dirs += r.dirs; size += r.size; });
+  data.files.filter(f => f.parent === id).forEach(f => { files++; size += (f.size || 0); });
+  return { files, dirs, size };
+}
+
+/* Presse-papiers */
+function showPaste() {
+  const c = data.clip;
+  if (!c) { $('pasteBar').classList.remove('show'); return; }
+  const src = c.dir ? data.dirs[c.id] : data.files.find(f => f.id === c.id);
+  if (!src) { data.clip = null; $('pasteBar').classList.remove('show'); return; }
+  $('pasteLabel').textContent = (c.mode === 'cut' ? 'Couper' : 'Copier') + ' : ' + src.name;
+  $('pasteBar').classList.add('show');
+}
+$('btnCancelClip').addEventListener('click', () => { data.clip = null; save(); showPaste(); });
+$('btnPaste').addEventListener('click', () => {
+  const c = data.clip;
+  if (!c) return;
+  if (c.dir && wouldLoop(c.id, state.cwd)) { toast('Impossible : dossier parent'); return; }
+  const src = c.dir ? data.dirs[c.id] : data.files.find(f => f.id === c.id);
+  if (!src) return;
+  if (c.dir) {
+    if (c.mode === 'cut') { src.parent = state.cwd; src.name = uniqueName(state.cwd, src.name); }
+    else {
+      const nid = uid();
+      data.dirs[nid] = { id: nid, name: uniqueName(state.cwd, src.name), parent: state.cwd, type: 'dir', created: now() };
+      copyTree(c.id, nid);
+    }
+  } else {
+    if (c.mode === 'cut') { src.parent = state.cwd; src.name = uniqueName(state.cwd, src.name); src.modified = now(); }
+    else data.files.push({ ...src, id: uid(), parent: state.cwd, name: uniqueName(state.cwd, src.name), modified: now() });
+  }
+  if (c.mode === 'cut') data.clip = null;
+  save(); showPaste(); render(); toast('Collé dans ' + dirName(state.cwd));
+});
+function copyTree(srcId, destId) {
+  Object.values(data.dirs).filter(d => d.parent === srcId).forEach(d => {
+    const nid = uid();
+    data.dirs[nid] = { id: nid, name: d.name, parent: destId, type: 'dir', created: now() };
+    copyTree(d.id, nid);
+  });
+  data.files.filter(f => f.parent === srcId).forEach(f => data.files.push({ ...f, id: uid(), parent: destId, modified: now() }));
+}
+
+/* Création */
+$('fab').addEventListener('click', () => {
+  if (state.tab === 'ftp') {
+    if (state.ftp.connected) ftpUploadPicker();
+    else openFtpSheet();
+    return;
+  }
+  openSheet('createSheet');
+});
+$('mkFolder').addEventListener('click', () => {
+  closeSheets();
+  askInput('Nom du dossier', 'Nouveau dossier', v => {
+    const id = uid();
+    data.dirs[id] = { id, name: uniqueName(state.cwd, v), parent: state.cwd, type: 'dir', created: now() };
+    save(); render(); toast('Dossier créé');
+  });
+});
+$('mkFile').addEventListener('click', () => {
+  closeSheets();
+  askInput('Nom du fichier', 'nouveau.txt', v => {
+    if (!v.includes('.')) v += '.txt';
+    data.files.push({ id: uid(), name: uniqueName(state.cwd, v), parent: state.cwd, type: 'file', kind: 'text', size: 0, modified: now(), content: '', starred: false });
+    save(); render(); toast('Fichier créé');
+  });
+});
+$('mkNote').addEventListener('click', () => {
+  closeSheets();
+  askInput('Titre de la note', 'Ma note', v => {
+    data.files.push({ id: uid(), name: uniqueName(state.cwd, v + '.txt'), parent: state.cwd, type: 'file', kind: 'text', size: 0, modified: now(), content: '', starred: false });
+    save(); render(); toast('Note créée');
+  });
+});
+$('importFile').addEventListener('click', () => {
+  closeSheets();
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.onchange = () => {
+    const file = input.files[0];
+    if (!file) return;
+    data.files.push({
+      id: uid(), name: uniqueName(state.cwd, file.name), parent: state.cwd, type: 'file',
+      kind: kindOf({ name: file.name }), size: file.size, modified: now(), starred: false,
+      content: file.size < 100000 ? null : null
+    });
+    save(); render(); toast('Fichier importé');
+  };
+  input.click();
+});
+
+/* Fichiers cachés */
+function applyHidden() {
+  $('btnHidden').textContent = state.showHidden ? '👁️' : '🙈';
+  $('btnHidden').style.opacity = state.showHidden ? '1' : '.5';
+  try { localStorage.setItem('fm_hidden', state.showHidden ? '1' : '0'); } catch (e) {}
+}
+try { state.showHidden = (localStorage.getItem('fm_hidden') || '1') === '1'; } catch (e) {}
+$('btnHidden').addEventListener('click', () => {
+  state.showHidden = !state.showHidden;
+  applyHidden();
+  render();
+  toast(state.showHidden ? 'Fichiers cachés affichés' : 'Fichiers cachés masqués');
+});
+applyHidden();
+
+/* Barre outils */
+$('btnView').addEventListener('click', () => {
+  state.view = state.view === 'list' ? 'grid' : 'list';
+  $('btnView').textContent = state.view === 'list' ? '🔲' : '📋';
+  render();
+});
+$('btnSort').addEventListener('click', () => openSheet('sortSheet'));
+$('sortActions').addEventListener('click', e => {
+  const b = e.target.closest('[data-sort]');
+  if (!b) return;
+  if (state.sort === b.dataset.sort) state.asc = !state.asc;
+  else { state.sort = b.dataset.sort; state.asc = true; }
+  closeSheets(); render();
+  toast('Tri : ' + b.textContent.trim() + (state.asc ? ' ↑' : ' ↓'));
+});
+
+/* Recherche */
+$('search').addEventListener('input', e => { state.search = e.target.value; render(); });
+
+/* Onglets */
+document.querySelectorAll('nav.bottom button').forEach(b => {
+  b.addEventListener('click', () => { state.tab = b.dataset.tab; state.cat = 'all'; render(); });
+});
+
+/* Thème */
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $('btnTheme').textContent = t === 'dark' ? '☀️' : '🌙';
+  try { localStorage.setItem('fm_theme', t); } catch (e) {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = t === 'dark' ? '#0f172a' : '#6366f1';
+}
+let theme = 'light';
+try { theme = localStorage.getItem('fm_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
+applyTheme(theme);
+$('btnTheme').addEventListener('click', () => applyTheme(theme === 'dark' ? 'light' : 'dark'));
+$('setTheme').addEventListener('click', () => { applyTheme(theme === 'dark' ? 'light' : 'dark'); });
+$('setServer').addEventListener('click', () => { closeSheets(); openSheet('serverSheet'); });
+
+/* Paramètres */
+$('btnSettings').addEventListener('click', () => openSheet('settingsSheet'));
+$('btnPasteMode').addEventListener('click', () => { showPaste(); if (!data.clip) toast('Rien à coller : coupez ou copiez un élément'); });
+$('setReset').addEventListener('click', () => {
+  closeSheets();
+  askInput('Tapez OUI pour réinitialiser', '', v => {
+    if (v.toUpperCase() === 'OUI') { data = defaultData(); save(); state.cwd = 'root'; render(); toast('Données réinitialisées'); }
+    else toast('Réinitialisation annulée');
+  });
+});
+
+/* ================= Corbeille ================= */
+function trashMove(item, isDir) {
+  data.trash.push({ item: { ...item, isDir }, from: item.parent || state.cwd, deletedAt: now() });
+  if (isDir) deleteDir(item.id);
+  else data.files = data.files.filter(x => x.id !== item.id);
+  save();
+}
+
+function renderTrash() {
+  $('fab').style.display = 'none';
+  bcEl.innerHTML = '';
+  countEl.textContent = data.trash.length + ' élément' + (data.trash.length > 1 ? 's' : '');
+  listEl.className = '';
+  listEl.innerHTML = '';
+  if (!data.trash.length) {
+    listEl.innerHTML = '<div class="empty"><div class="big">🗑️</div>La corbeille est vide</div>';
+    return;
+  }
+  data.trash.slice().reverse().forEach(entry => {
+    const item = entry.item;
+    const k = KIND[item.isDir ? 'dir' : kindOf(item)];
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = '<div class="f-ic" style="background:' + k.bg + '">' + k.icon + '</div>' +
+      '<div class="meta"><div class="name"></div><div class="sub"></div></div>';
+    el.querySelector('.name').textContent = item.name;
+    el.querySelector('.sub').textContent = 'Supprimé de /' + pathOf(entry.from).map(x => x.name).join('/') + ' · ' + fmtDate(entry.deletedAt);
+    el.addEventListener('click', () => {
+      if (entry.from === 'root' || data.dirs[entry.from]) {
+        if (item.isDir) { item.name = uniqueName(entry.from, item.name); item.parent = entry.from; data.dirs[item.id] = item; }
+        else { item.name = uniqueName(entry.from, item.name); item.parent = entry.from; data.files.push(item); }
+        data.trash = data.trash.filter(x => x !== entry);
+        save(); render(); toast('Restauré dans ' + dirName(entry.from));
+      } else {
+        if (item.isDir) { item.name = uniqueName('root', item.name); item.parent = 'root'; data.dirs[item.id] = item; }
+        else { item.name = uniqueName('root', item.name); item.parent = 'root'; data.files.push(item); }
+        data.trash = data.trash.filter(x => x !== entry);
+        save(); render(); toast('Emplacement d\'origine introuvable : restauré à la racine');
+      }
+    });
+    let pressTimer = null;
+    el.addEventListener('touchstart', () => { pressTimer = setTimeout(() => {
+      askInput('Supprimer définitivement ? Tapez OUI', '', v => {
+        if (v.toUpperCase() === 'OUI') { data.trash = data.trash.filter(x => x !== entry); save(); render(); toast('Supprimé définitivement'); }
+      });
+    }, 500); }, { passive: true });
+    el.addEventListener('touchend', () => clearTimeout(pressTimer));
+    el.addEventListener('contextmenu', e => { e.preventDefault(); data.trash = data.trash.filter(x => x !== entry); save(); render(); toast('Supprimé définitivement'); });
+    listEl.appendChild(el);
+  });
+}
+
+/* ================= Zip / Archives ================= */
+function zipItem(item, isDir) {
+  const n = (isDir ? item.name : item.name.replace(/\.[^.]+$/, '')) + '.zip';
+  let size = isDir ? countTree(item.id).size : (item.size || 0);
+  data.files.push({
+    id: uid(), name: uniqueName(state.cwd, n), parent: state.cwd, type: 'file',
+    kind: 'other', size: Math.round(size * 0.6) || 128, modified: now(), starred: false, content: null
+  });
+  save(); render(); toast('Archive créée : ' + n);
+}
+function unzipItem(item) {
+  const folderName = item.name.replace(/\.zip$/i, '');
+  const nid = uid();
+  data.dirs[nid] = { id: nid, name: uniqueName(state.cwd, folderName), parent: state.cwd, type: 'dir', created: now() };
+  data.files.push({ id: uid(), name: 'archive.txt', parent: nid, type: 'file', kind: 'text', size: 96, modified: now(), content: 'Contenu extrait de ' + item.name, starred: false });
+  save(); render(); toast('Archive extraite');
+}
+
+/* ================= Lecteur d'archives (zip, rar, 7z, iso...) ================= */
+const ARCHIVE_LABELS = {
+  zip: 'Archive ZIP', rar: 'Archive RAR', '7z': 'Archive 7-Zip', tar: 'Archive TAR',
+  gz: 'Archive GZip', tgz: 'Archive TAR+GZip', bz2: 'Archive BZip2', xz: 'Archive XZ',
+  iso: 'Image disque ISO', img: 'Image disque IMG', cab: 'Archive CAB', deb: 'Paquet Debian',
+  rpm: 'Paquet RPM', jar: 'Archive Java JAR'
+};
+function demoArchiveEntries(ext) {
+  const t = now() - 86400000 * 7;
+  if (ext === 'iso' || ext === 'img') {
+    return [
+      { name: 'boot', isDir: true }, { name: 'efi', isDir: true }, { name: 'sources', isDir: true },
+      { name: 'setup.exe', isDir: false, size: 124000000, mtime: t },
+      { name: 'autorun.inf', isDir: false, size: 128, mtime: t }
+    ];
+  }
+  if (ext === 'deb' || ext === 'rpm') {
+    return [
+      { name: 'usr', isDir: true }, { name: 'etc', isDir: true },
+      { name: 'control', isDir: false, size: 640, mtime: t },
+      { name: 'changelog', isDir: false, size: 2100, mtime: t }
+    ];
+  }
+  return [
+    { name: 'documents', isDir: true }, { name: 'photos', isDir: true },
+    { name: 'readme.txt', isDir: false, size: 480, mtime: t },
+    { name: 'donnees.csv', isDir: false, size: 15400, mtime: t },
+    { name: 'logo.png', isDir: false, size: 82400, mtime: t }
+  ];
+}
+let archiveTargetId = null;
+function openArchive(f) {
+  const ext = extOf(f.name);
+  archiveTargetId = f.id;
+  $('archiveName').textContent = f.name + ' · ' + (ARCHIVE_LABELS[ext] || 'Archive') + ' · ' + fmtSize(f.size);
+  const b = window.AndroidFileBridge;
+  let entries = null;
+  if (b && typeof b.listArchive === 'function') {
+    b.listArchive(f.id); /* résultat via AndroidFileBridge.listArchiveResult(json) */
+  } else {
+    entries = demoArchiveEntries(ext);
+  }
+  const listEl2 = $('archiveList');
+  listEl2.innerHTML = '';
+  if (entries) {
+    entries.forEach(e => {
+      const k = KIND[e.isDir ? 'dir' : kindOf({ name: e.name })];
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.style.boxShadow = 'none';
+      row.innerHTML = '<div class="f-ic" style="background:' + k.bg + ';width:36px;height:36px;font-size:16px">' + k.icon + '</div>' +
+        '<div class="meta"><div class="name"></div><div class="sub"></div></div>';
+      row.querySelector('.name').textContent = e.name;
+      row.querySelector('.sub').textContent = e.isDir ? 'Dossier' : fmtSize(e.size) + ' · ' + fmtDate(e.mtime);
+      listEl2.appendChild(row);
+    });
+  } else {
+    listEl2.innerHTML = '<div class="empty" style="padding:20px">Lecture via le pont natif...</div>';
+  }
+  openSheet('archiveSheet');
+}
+$('archiveExtract').addEventListener('click', () => {
+  const f = data.files.find(x => x.id === archiveTargetId);
+  closeSheets();
+  if (f) unzipItem(f);
+});
+
+/* ================= Éditeur de texte ================= */
+let editingId = null;
+function openEditor(f) {
+  editingId = f.id;
+  $('editorName').textContent = f.name;
+  $('editorArea').value = f.content != null ? f.content : ('(contenu binaire non modifiable — ' + extOf(f.name).toUpperCase() + ')');
+  openSheet('editorSheet');
+}
+$('editorSave').addEventListener('click', () => {
+  const f = data.files.find(x => x.id === editingId);
+  if (f) {
+    f.content = $('editorArea').value;
+    f.size = f.content.length;
+    f.modified = now();
+    save();
+    toast('Enregistré : ' + f.name);
+  }
+  closeSheets();
+  if (state.tab !== 'ftp' && state.tab !== 'trash') render();
+});
+
+/* ================= Serveur FTP intégré ================= */
+let serverOn = false;
+$('serverToggle').addEventListener('click', () => {
+  serverOn = !serverOn;
+  const b = window.AndroidFileBridge;
+  if (b && typeof b.startFtpServer === 'function') { b.startFtpServer(serverOn); }
+  $('serverToggle').textContent = serverOn ? '⏹️ Arrêter' : '▶️ Démarrer';
+  $('serverStatus').innerHTML = serverOn
+    ? '✅ Serveur en cours d\'exécution<br><b>ftp://192.168.1.42:2121</b><br><span style="font-size:12px;color:var(--text-2)">utilisateur : android · mot de passe : android</span>'
+    : 'Serveur arrêté';
+  toast(serverOn ? 'Serveur FTP démarré' : 'Serveur FTP arrêté');
+});
+
+/* ================= Client FTP ================= */
+function ftpBridge() {
+  const b = window.AndroidFileBridge;
+  if (b && typeof b.ftpConnect === 'function') return b;
+  return null;
+}
+
+/* Serveur de démonstration (uniquement sans pont natif) */
+const FTP_DEMO = {
+  '/': [
+    { name: 'public', dir: true },
+    { name: 'media', dir: true },
+    { name: 'readme.txt', size: 640, mtime: now() - 3600000 },
+    { name: 'sauvegarde.zip', size: 52400000, mtime: now() - 86400000 * 2 }
+  ],
+  '/public': [
+    { name: 'photos', dir: true },
+    { name: 'cv.pdf', size: 310000, mtime: now() - 86400000 * 4 }
+  ],
+  '/public/photos': [
+    { name: 'serveur.jpg', size: 1900000, mtime: now() - 86400000 * 6 }
+  ],
+  '/media': [
+    { name: 'musique', dir: true },
+    { name: 'tuto.mp4', size: 480000000, mtime: now() - 86400000 * 15 }
+  ],
+  '/media/musique': [
+    { name: 'album.mp3', size: 8900000, mtime: now() - 86400000 * 20 }
+  ]
+};
+
+function ftpConnect(host, port, user, pass, proto, cb) {
+  const b = ftpBridge();
+  if (b) {
+    state.ftp.native = true;
+    b.ftpConnect(host, port, user, pass);
+    cb(true);
+    return;
+  }
+  /* Mode démo : accepte tout sauf vide */
+  state.ftp.native = false;
+  setTimeout(() => cb(!!host), 400);
+}
+
+function ftpList(path, cb) {
+  const b = ftpBridge();
+  if (b) { b.ftpList(path); cb(null); return; } /* le résultat arrive via AndroidFileBridge.ftpListResult(json) */
+  const entries = FTP_DEMO[path];
+  if (!entries) { cb(new Error('Dossier introuvable')); return; }
+  setTimeout(() => cb(null, entries.map(e => ({
+    name: e.name, isDir: !!e.dir, size: e.size || 0, modified: e.mtime || now()
+  }))), 300);
+}
+
+function renderFtp() {
+  const ftp = state.ftp;
+  $('fab').style.display = ftp.connected ? 'none' : '';
+  if (!ftp.connected) {
+    countEl.textContent = '';
+    listEl.className = '';
+    listEl.innerHTML = '<div class="empty"><div class="big">🌐</div>Aucune connexion FTP<br><br>' +
+      '<button class="btn" id="ftpOpen" style="flex:none;padding:13px 28px;">Se connecter</button></div>';
+    const btn = $('ftpOpen');
+    if (btn) btn.addEventListener('click', openFtpSheet);
+    return;
+  }
+  $('fab').style.display = '';
+  $('fab').title = 'Envoyer vers le serveur';
+
+
+  /* Fil d'Ariane FTP */
+  bcEl.innerHTML = '';
+  const parts = ftp.cwd.split('/').filter(Boolean);
+  const crumbs = [{ p: '/', n: 'Serveur' }].concat(parts.map((p, i) => ({ p: '/' + parts.slice(0, i + 1).join('/'), n: p })));
+  crumbs.forEach((c, i) => {
+    if (i > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep'; sep.textContent = '›';
+      bcEl.appendChild(sep);
+    }
+    const b = document.createElement('button');
+    b.className = 'crumb' + (i === crumbs.length - 1 ? ' active' : '');
+    b.textContent = c.n;
+    b.addEventListener('click', () => ftpGo(c.p));
+    bcEl.appendChild(b);
+  });
+
+  countEl.textContent = (ftp.proto || 'ftp').toUpperCase() + ' · ' + ftp.host + ' · ' + ftp.cwd + ' · ' + ftp.items.length + ' élément(s)' + (ftp.native ? '' : ' · démo');
+  listEl.innerHTML = ftp.cwd !== '/' ? '<div class="item" id="ftpUp"><div class="f-ic" style="background:#94a3b8">↩️</div><div class="meta"><div class="name">..</div><div class="sub">Dossier parent</div></div></div>' : '';
+
+  const up = $('ftpUp');
+  if (up) up.addEventListener('click', () => ftpGo(ftp.cwd.replace(/\/[^/]*$/, '') || '/'));
+
+  if (!ftp.items.length) {
+    listEl.insertAdjacentHTML('beforeend', '<div class="empty"><div class="big">📂</div>Dossier distant vide</div>');
+    return;
+  }
+  ftp.items.forEach(item => {
+    const kind = item.isDir ? 'dir' : kindOf({ name: item.name });
+    const k = KIND[kind];
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = '<div class="f-ic" style="background:' + k.bg + '">' + k.icon + '</div>' +
+      '<div class="meta"><div class="name"></div><div class="sub"></div></div>';
+    el.querySelector('.name').textContent = item.name;
+    el.querySelector('.sub').textContent = item.isDir ? 'Dossier distant' : fmtSize(item.size) + ' · ' + fmtDate(item.modified);
+    let pressTimer = null, longPress = false;
+    el.addEventListener('touchstart', () => { longPress = false; pressTimer = setTimeout(() => { longPress = true; openFtpCtx(item); }, 500); }, { passive: true });
+    el.addEventListener('touchend', () => clearTimeout(pressTimer));
+    el.addEventListener('touchmove', () => clearTimeout(pressTimer));
+    el.addEventListener('contextmenu', e => { e.preventDefault(); openFtpCtx(item); });
+    el.addEventListener('click', () => {
+      if (longPress) { longPress = false; return; }
+      if (item.isDir) ftpGo((ftp.cwd === '/' ? '' : ftp.cwd) + '/' + item.name);
+      else ftpDownload(item);
+    });
+    listEl.appendChild(el);
+  });
+}
+
+function ftpGo(path) {
+  const ftp = state.ftp;
+  ftpList(path, (err, items) => {
+    if (err) { toast('Erreur : ' + err.message); return; }
+    if (items == null) return; /* natif : le rendu viendra du pont */
+    ftp.cwd = path;
+    ftp.items = items;
+    render();
+  });
+}
+
+function openFtpSheet() {
+  const ftp = state.ftp;
+  $('ftpHost').value = ftp.host;
+  $('ftpPort').value = ftp.port || 21;
+  $('ftpUser').value = ftp.user || 'anonymous';
+  $('ftpPass').value = ftp.pass || '';
+  $('ftpProto').value = ftp.proto || 'ftp';
+  openSheet('ftpSheet');
+}
+
+$('ftpConnect').addEventListener('click', () => {
+  const host = $('ftpHost').value.trim();
+  const port = parseInt($('ftpPort').value, 10) || 21;
+  const user = $('ftpUser').value.trim() || 'anonymous';
+  const pass = $('ftpPass').value;
+  const proto = $('ftpProto').value;
+  if (!host) { toast('Adresse du serveur requise'); return; }
+  $('ftpConnect').textContent = 'Connexion...';
+  ftpConnect(host, port, user, pass, proto, ok => {
+    $('ftpConnect').textContent = 'Connexion';
+    if (!ok) { toast('Connexion échouée'); return; }
+    const ftp = state.ftp;
+    ftp.connected = true; ftp.host = host; ftp.port = port; ftp.user = user; ftp.pass = pass; ftp.proto = proto; ftp.cwd = '/';
+    closeSheets();
+    toast(proto.toUpperCase() + ' : connecté à ' + host + (ftp.native ? '' : ' (démo)'));
+    ftpGo('/');
+  });
+});
+
+function openFtpCtx(item) {
+  $('ctxName').textContent = item.name;
+  const sheet = $('ctxSheet');
+  sheet.dataset.target = 'ftp:' + item.name;
+  sheet.dataset.isDir = item.isDir ? '1' : '0';
+  ['star', 'copy', 'cut', 'rename', 'export', 'zip', 'unzip'].forEach(a => { sheet.querySelector('[data-act="' + a + '"]').style.display = 'none'; });
+  sheet.querySelector('[data-act="open"]').textContent = item.isDir ? '📂 Ouvrir' : '⬇️ Télécharger';
+  sheet.querySelector('[data-act="details"]').style.display = 'none';
+  openSheet('ctxSheet');
+}
+
+/* Menu contextuel : ignorer les éléments FTP dans le handler classique */
+(function () {
+  const sheet = $('ctxSheet');
+  sheet.addEventListener('click', e => {
+    const t = sheet.dataset.target;
+    if (typeof t === 'string' && t.startsWith('ftp:')) e.stopImmediatePropagation();
+  }, true);
+})();
+
+/* Menu contextuel FTP (télécharger / supprimer) */
+$('ctxSheet').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const target = $('ctxSheet').dataset.target;
+  if (typeof target !== 'string' || !target.startsWith('ftp:')) return;
+  const name = target.slice(4);
+  const isDir = $('ctxSheet').dataset.isDir === '1';
+  closeSheets();
+  if (btn.dataset.act === 'open') {
+    if (isDir) ftpGo((state.ftp.cwd === '/' ? '' : state.ftp.cwd) + '/' + name);
+    else ftpDownload({ name: name });
+  } else if (btn.dataset.act === 'delete') {
+    ftpDelete(name);
+  }
+});
+
+function ftpDownload(item) {
+  const ftp = state.ftp;
+  const remotePath = (ftp.cwd === '/' ? '' : ftp.cwd) + '/' + item.name;
+  const b = ftpBridge();
+  if (b && typeof b.ftpDownload === 'function') { b.ftpDownload(remotePath); toast('Téléchargement lancé : ' + item.name); return; }
+  /* Démo : crée une copie locale dans le dossier courant */
+  const known = ftp.items.find(x => x.name === item.name);
+  data.files.push({
+    id: uid(), name: uniqueName(state.cwd, item.name), parent: state.cwd, type: 'file',
+    kind: kindOf({ name: item.name }), size: known ? known.size : 0, modified: now(), starred: false,
+    content: null
+  });
+  save();
+  toast('Téléchargé (démo) : ' + item.name);
+}
+
+function ftpUpload(localFile) {
+  const ftp = state.ftp;
+  if (!ftp.connected) { toast('Connectez-vous d\'abord au serveur FTP'); return; }
+  const remotePath = (ftp.cwd === '/' ? '' : ftp.cwd) + '/' + localFile.name;
+  const b = ftpBridge();
+  if (b && typeof b.ftpUpload === 'function') { b.ftpUpload(localFile.id, remotePath); toast('Envoi lancé : ' + localFile.name); return; }
+  const known = ftp.items.find(x => x.name === localFile.name);
+  if (known && !known.dir) known.size = localFile.size || known.size;
+  else ftp.items.push({ name: localFile.name, isDir: false, size: localFile.size || 0, modified: now() });
+  render();
+  toast('Envoyé (démo) : ' + localFile.name);
+}
+
+function ftpUploadPicker() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.onchange = () => {
+    const file = input.files[0];
+    if (!file) return;
+    const id = uid();
+    data.files.push({
+      id, name: file.name, parent: state.cwd, type: 'file',
+      kind: kindOf({ name: file.name }), size: file.size, modified: now(), starred: false, content: null
+    });
+    save();
+    ftpUpload({ id: id, name: file.name, size: file.size });
+    if (state.tab !== 'ftp') render();
+  };
+  input.click();
+}
+
+function ftpDelete(name) {
+  const ftp = state.ftp;
+  const remotePath = (ftp.cwd === '/' ? '' : ftp.cwd) + '/' + name;
+  const b = ftpBridge();
+  if (b && typeof b.ftpDelete === 'function') { b.ftpDelete(remotePath); toast('Suppression lancée : ' + name); return; }
+  ftp.items = ftp.items.filter(x => x.name !== name);
+  render();
+  toast('Supprimé (démo) : ' + name);
+}
+
+/* Rendu initial */
+showPaste();
+render();
+</script>
+</body>
+</html>
