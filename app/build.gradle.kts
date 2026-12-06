@@ -6,12 +6,13 @@ plugins {
 
 android {
     namespace = "com.monapp.gestionnaire"
-    compileSdk = 36
+    // AGP 8.7.2 supports SDK 35. Keep the toolchain aligned until AGP/Gradle are upgraded together.
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.monapp.gestionnaire"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 35
         versionCode = 1
         versionName = "1.0"
     }
