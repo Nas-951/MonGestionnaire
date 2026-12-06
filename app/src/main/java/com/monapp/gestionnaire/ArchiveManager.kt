@@ -298,7 +298,7 @@ class Iso9660Reader(private val file: File) {
             if (len == 0) { // fin de secteur : passe au secteur suivant
                 off = ((off / SECTOR) + 1) * SECTOR
                 if (off >= data.size) break
-                continue
+                val r = parseRecord(rec, null) ?: run { off += len; continue }
             }
             val rec = data.copyOfRange(off, off + len)
             val r = parseRecord(rec, null) ?: run { off += len; continue }
