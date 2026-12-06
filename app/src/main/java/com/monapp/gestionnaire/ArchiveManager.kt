@@ -163,17 +163,21 @@ object ArchiveManager {
             else -> null
         }
         try {
-            TarArchiveInputStream(openTarStream(file, compression)).use { tin ->
-                var e: TarArchiveEntry? = tin.nextTarEntry
-                while (e != null) {
-                    val out = safeDest(destDir, e.name) ?: run { e = tin.nextTarEntry; continue }
-                    if (e.isDirectory) { out.mkdirs() }
-                    else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { tin.copyTo(it) }
-                        count++
-                    }
-                    e = tin.nextTarEntry
+            var e: TarArchiveEntry? = tin.nextTarEntry
+while (true) {
+    val currentEntry = e ?: break
+    val out = safeDest(destDir, currentEntry.name)
+    if (out != null) {
+        if (currentEntry.isDirectory) {
+            out.mkdirs()
+        } else {
+            out.parentFile?.mkdirs()
+            out.outputStream().use { tin.copyTo(it) }
+            count++
+        }
+    }
+    e = tin.nextTarEntry
+}
                 }
             }
         } catch (_: Exception) { }
