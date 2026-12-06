@@ -187,33 +187,32 @@ object ArchiveManager {
     return count
 }
 
-    /* ---- 7Z ---- */
-    private fun list7z(file: File): List<ArchiveEntry> = try {
+    private fun extract7z(file: File, destDir: File): Int {
+    var count = 0
+    try {
         SevenZFile(file).use { sz ->
-            sz.entries.filterNotNull().map { e ->
-                var e = sz.nextEntry
-while (true) {
-    val currentEntry = e ?: break
-    val out = safeDest(destDir, currentEntry.name)
-    if (out != null) {
-        if (currentEntry.isDirectory) {
-            out.mkdirs()
-        } else {
-            out.parentFile?.mkdirs()
-            val data = ByteArray(currentEntry.size.toInt())
-            sz.read(data)
-            out.writeBytes(data)
-            count++
-        }
-    }
-    e = sz.nextEntry
-}
+            var e = sz.nextEntry
+            while (true) {
+                val currentEntry = e ?: break
+                val out = safeDest(destDir, currentEntry.name)
+                if (out != null) {
+                    if (currentEntry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        val data = ByteArray(currentEntry.size.toInt())
+                        sz.read(data)
+                        out.writeBytes(data)
+                        count++
+                    }
+                }
+                e = sz.nextEntry
             }
-        } catch (_: Exception) { }
-        return count
+        }
+    } catch (_: Exception) {
     }
-
-    /* ---- RAR ---- */
+    return count
+}
     private fun listRar(file: File): List<ArchiveEntry> = try {
         com.github.junrar.Archive(file).use { rar ->
             rar.fileHeaders.map { h ->
