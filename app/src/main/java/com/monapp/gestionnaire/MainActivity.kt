@@ -452,12 +452,13 @@ fun FileManagerApp(isDark: Boolean, onToggleTheme: () -> Unit) {
                     // Catégories multimédias : résultats du scan MediaStore (tout le stockage)
                     categoryFiles
                 } else {
-                    val targetDir = when (selectedCategory) {
-                        "Téléchargements" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                        "Racine" -> rootFiles
-                        else -> currentDir
-                    }
-                    targetDir.listFiles()?.toList() ?: emptyList()
+                   when (selectedCategory) {
+    "Téléchargements" ->
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            .listFiles()?.toList() ?: emptyList()
+    "Racine" -> rootFiles
+    else -> currentDir.listFiles()?.toList() ?: emptyList()
+}
                 }
             }
         }
