@@ -154,35 +154,38 @@ object ArchiveManager {
     } catch (_: Exception) { emptyList() }
 
     private fun extractTar(file: File, destDir: File): Int {
-        var count = 0
-        val compression = when (file.extension.lowercase()) {
-            "tgz" -> "gzip"
-            "gz" -> "gzip"
-            "bz2" -> "bzip2"
-            "xz" -> "xz"
-            else -> null
-        }
-        try {
+    var count = 0
+    val compression = when (file.extension.lowercase()) {
+        "tgz" -> "gzip"
+        "gz" -> "gzip"
+        "bz2" -> "bzip2"
+        "xz" -> "xz"
+        else -> null
+    }
+
+    try {
+        TarArchiveInputStream(openTarStream(file, compression)).use { tin ->
             var e: TarArchiveEntry? = tin.nextTarEntry
-while (true) {
-    val currentEntry = e ?: break
-    val out = safeDest(destDir, currentEntry.name)
-    if (out != null) {
-        if (currentEntry.isDirectory) {
-            out.mkdirs()
-        } else {
-            out.parentFile?.mkdirs()
-            out.outputStream().use { tin.copyTo(it) }
-            count++
-        }
-    }
-    e = tin.nextTarEntry
-}
+            while (true) {
+                val currentEntry = e ?: break
+                val out = safeDest(destDir, currentEntry.name)
+                if (out != null) {
+                    if (currentEntry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { tin.copyTo(it) }
+                        count++
+                    }
                 }
+                e = tin.nextTarEntry
             }
-        } catch (_: Exception) { }
-        return count
+        }
+    } catch (_: Exception) {
     }
+
+    return count
+}
 
     /* ---- 7Z ---- */
     private fun list7z(file: File): List<ArchiveEntry> = try {
