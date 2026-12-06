@@ -191,28 +191,23 @@ object ArchiveManager {
     private fun list7z(file: File): List<ArchiveEntry> = try {
         SevenZFile(file).use { sz ->
             sz.entries.filterNotNull().map { e ->
-                ArchiveEntry(e.name, e.isDirectory, e.size)
-            }
-        }
-    } catch (_: Exception) { emptyList() }
-
-    private fun extract7z(file: File, destDir: File): Int {
-        var count = 0
-        try {
-            SevenZFile(file).use { sz ->
                 var e = sz.nextEntry
-                while (e != null) {
-                    val out = safeDest(destDir, e.name) ?: run { e = sz.nextEntry; continue }
-                    if (e.isDirectory) { out.mkdirs() }
-                    else {
-                        out.parentFile?.mkdirs()
-                        val data = ByteArray(e.size.toInt())
-                        sz.read(data)
-                        out.writeBytes(data)
-                        count++
-                    }
-                    e = sz.nextEntry
-                }
+while (true) {
+    val currentEntry = e ?: break
+    val out = safeDest(destDir, currentEntry.name)
+    if (out != null) {
+        if (currentEntry.isDirectory) {
+            out.mkdirs()
+        } else {
+            out.parentFile?.mkdirs()
+            val data = ByteArray(currentEntry.size.toInt())
+            sz.read(data)
+            out.writeBytes(data)
+            count++
+        }
+    }
+    e = sz.nextEntry
+}
             }
         } catch (_: Exception) { }
         return count
