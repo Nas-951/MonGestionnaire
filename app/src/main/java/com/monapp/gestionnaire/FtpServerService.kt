@@ -55,7 +55,7 @@ data class RemoteEntry(
 )
 
 private suspend fun ftpConnect(cfg: FtpConfig): FTPClient = withContext(Dispatchers.IO) {
-    val client: FTPClient = if (cfg.secure) FTPSClient() else FTPClient()
+    val client: FTPClient = if (cfg.secure) FTPSClient(cfg.port == 990) else FTPClient()
     client.connectTimeout = 10000
     client.defaultTimeout = 15000
     client.connect(cfg.host, cfg.port)
@@ -105,7 +105,7 @@ private fun formatRemoteDate(ts: Long): String =
 private fun formatRemoteSize(bytes: Long): String = formatSize(bytes)
 
 @Composable
-fun FtpClientScreen() {
+fun FtpClientScreen(initialSecure: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -113,7 +113,7 @@ fun FtpClientScreen() {
     var port by remember { mutableStateOf("21") }
     var user by remember { mutableStateOf("anonymous") }
     var pass by remember { mutableStateOf("") }
-    var secure by remember { mutableStateOf(false) }
+    var secure by remember { mutableStateOf(initialSecure) }
 
     var client by remember { mutableStateOf<FTPClient?>(null) }
     var connecting by remember { mutableStateOf(false) }
@@ -329,8 +329,16 @@ fun FtpClientScreen() {
                                     Icon(Icons.Filled.CreateNewFolder, contentDescription = "Cr�er ici (m�me nom)")
                                 }
                             }
-                            IconButton(onClick = {
-                                scope.launch {
+                            var confirmDel by remember { mutableStateOf(false) }
+                            if (confirmDel) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { confirmDel = false },
+                                    title = { Text("Supprimer sur le serveur ?") },
+                                    text = { Text("Cet élément sera supprimé définitivement.") },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            confirmDel = false
+                                            scope.launch {
                                     busy = true
                                     val ok = withContext(Dispatchers.IO) { ftpDelete(c, remotePath, entry.isDir) }
                                     Toast.makeText(
@@ -341,7 +349,14 @@ fun FtpClientScreen() {
                                     busy = false
                                     refresh(c, cwd)
                                 }
-                            }) {
+                                        }) { Text("Supprimer") }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(onClick = { confirmDel = false }) { Text("Annuler") }
+                                    }
+                                )
+                            }
+                            IconButton(onClick = { confirmDel = true }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Supprimer")
                             }
                         }

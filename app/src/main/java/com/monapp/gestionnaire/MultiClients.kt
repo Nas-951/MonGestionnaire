@@ -154,6 +154,16 @@ fun SftpClientScreen() {
                                 sess.setPassword(pass)
                                 sess.setConfig("StrictHostKeyChecking", "no")
                                 sess.connect(10000)
+                                // Empreinte du serveur : mémorisée à la 1re connexion, puis vérifiée.
+                                val fp = sess.hostKey.getFingerPrint(jsch)
+                                val prefs = context.getSharedPreferences("known_hosts", android.content.Context.MODE_PRIVATE)
+                                val hostId = "${h}:${port.toIntOrNull() ?: 22}"
+                                val known = prefs.getString(hostId, null)
+                                if (known != null && known != fp) {
+                                    sess.disconnect()
+                                    throw Exception("L'empreinte du serveur a changé : connexion bloquée (risque d'interception).")
+                                }
+                                if (known == null) prefs.edit().putString(hostId, fp).apply()
                                 val ch = sess.openChannel("sftp") as ChannelSftp
                                 ch.connect(10000)
                                 sess to ch
@@ -502,8 +512,16 @@ fun WebDavScreen() {
                         )
                     },
                     trailingContent = {
-                        IconButton(onClick = {
-                            scope.launch {
+                        var confirmDel by remember { mutableStateOf(false) }
+                            if (confirmDel) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { confirmDel = false },
+                                    title = { Text("Supprimer sur le serveur ?") },
+                                    text = { Text("Cet élément sera supprimé définitivement.") },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            confirmDel = false
+                                            scope.launch {
                                 busy = true
                                 try {
                                     val fullUrl = baseUrl.trimEnd('/') + target
@@ -512,7 +530,7 @@ fun WebDavScreen() {
                                         .header("Authorization", authHeader)
                                         .delete()
                                         .build()
-                                    withContext(Dispatchers.IO) { http.newCall(req).execute().close() }
+                                    withContext(Dispatchers.IO) { http.newCall(req).execute().use { if (!it.isSuccessful) throw Exception("HTTP ${it.code}") } }
                                     Toast.makeText(context, "Supprimé", Toast.LENGTH_SHORT).show()
                                     list(cwd)
                                 } catch (e: Exception) {
@@ -520,8 +538,15 @@ fun WebDavScreen() {
                                 }
                                 busy = false
                             }
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Supprimer")
+                                        }) { Text("Supprimer") }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(onClick = { confirmDel = false }) { Text("Annuler") }
+                                    }
+                                )
+                            }
+                            IconButton(onClick = { confirmDel = true }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Supprimer")
                         }
                     },
                     modifier = Modifier.clickable {
@@ -633,7 +658,8 @@ fun FtpHubScreen() {
         }
         when (selected) {
             0 -> FtpServerView()
-            1, 2 -> FtpClientScreen()
+            1 -> FtpClientScreen(false)
+            2 -> FtpClientScreen(true)
             3 -> SftpClientScreen()
             4 -> WebDavScreen()
         }

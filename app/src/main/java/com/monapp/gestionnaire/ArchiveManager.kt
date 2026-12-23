@@ -110,7 +110,7 @@ object ArchiveManager {
         return count
     }
 
-    private fun safeDest(destDir: File, name: String): File? {
+    internal fun safeDest(destDir: File, name: String): File? {
         val out = File(destDir, name)
         if (!out.canonicalPath.startsWith(destDir.canonicalPath + File.separator) &&
             out.canonicalPath != destDir.canonicalPath) return null
@@ -199,9 +199,14 @@ object ArchiveManager {
                         out.mkdirs()
                     } else {
                         out.parentFile?.mkdirs()
-                        val data = ByteArray(e.size.toInt())
-                        sz.read(data)
-                        out.writeBytes(data)
+                        out.outputStream().use { os ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = sz.read(buf)
+                                if (n < 0) break
+                                os.write(buf, 0, n)
+                            }
+                        }
                         count++
                     }
 
@@ -351,7 +356,7 @@ class Iso9660Reader(private val file: File) {
             if (depth > 6) return
             for (r in listDir(lba, size)) {
                 val path = prefix + r.name
-                val out = File(destDir, path)
+                val out = ArchiveManager.safeDest(destDir, path) ?: continue
 
                 if (r.isDir) {
                     out.mkdirs()
@@ -362,9 +367,16 @@ class Iso9660Reader(private val file: File) {
                     out.parentFile?.mkdirs()
                     RandomAccessFile(file, "r").use { raf ->
                         raf.seek(r.lba * SECTOR)
-                        val buf = ByteArray(r.size.toInt().coerceAtMost(50 * 1024 * 1024))
-                        raf.readFully(buf)
-                        out.writeBytes(buf)
+                        out.outputStream().use { os ->
+                            val buf = ByteArray(64 * 1024)
+                            var left = r.size
+                            while (left > 0) {
+                                val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                if (n < 0) break
+                                os.write(buf, 0, n)
+                                left -= n
+                            }
+                        }
                     }
                     count++
                 }
@@ -400,9 +412,16 @@ class Iso9660Reader(private val file: File) {
 
         RandomAccessFile(file, "r").use { raf ->
             raf.seek(r.lba * SECTOR)
-            val buf = ByteArray(r.size.toInt().coerceAtMost(50 * 1024 * 1024))
-            raf.readFully(buf)
-            dest.writeBytes(buf)
+            dest.outputStream().use { os ->
+                            val buf = ByteArray(64 * 1024)
+                            var left = r.size
+                            while (left > 0) {
+                                val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                if (n < 0) break
+                                os.write(buf, 0, n)
+                                left -= n
+                            }
+                        }
         }
 
         return true
