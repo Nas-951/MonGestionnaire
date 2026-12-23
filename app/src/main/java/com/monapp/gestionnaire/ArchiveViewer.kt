@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -63,6 +64,8 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
 
     var entries by remember { mutableStateOf<List<ArchiveEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showOptions by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
@@ -77,9 +80,9 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
     }
 
     LaunchedEffect(file.absolutePath) {
-        val list = withContext(Dispatchers.IO) {
-            runCatching { ArchiveManager.list(file) }.getOrDefault(emptyList())
-        }
+        val res = withContext(Dispatchers.IO) { runCatching { ArchiveManager.list(file) } }
+        loadError = res.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+        val list = res.getOrDefault(emptyList())
         entries = list
         selected = list.map { it.path }.toSet()
         loading = false
@@ -117,14 +120,14 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
         selected = s
     }
 
-    fun start(dest: File, policy: ConflictPolicy) {
+    fun start(dest: File, policy: ConflictPolicy, password: String?, everything: Boolean) {
         showOptions = false
         running = true
         progress = 0
-        runTotal = selectedFiles.size
+        runTotal = if (everything) allFiles.size else selectedFiles.size
         currentName = ""
         cancelFlag.set(false)
-        val only = if (selectedFiles.size == allFiles.size) null else selectedFiles.map { it.path }.toSet()
+        val only = if (everything || selectedFiles.size == allFiles.size) null else selectedFiles.map { it.path }.toSet()
         scope.launch {
             val ctx = ExtractContext(
                 destDir = dest,
@@ -134,7 +137,8 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                     progress = n
                     currentName = name
                 },
-                isCancelled = { cancelFlag.get() }
+                isCancelled = { cancelFlag.get() },
+                password = password
             )
             val r = withContext(Dispatchers.IO) {
                 runCatching {
@@ -160,7 +164,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -182,6 +186,59 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                                 "${allFiles.size} fichier(s) · ${formatSize(allFiles.sumOf { it.size.coerceAtLeast(0L) })}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { showOptions = true },
+                        enabled = !loading && selectedFiles.isNotEmpty() && !running
+                    ) { Text("Extraire") }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
+                        }
+                        val quickParent = file.parentFile ?: Environment.getExternalStorageDirectory()
+                        val quickOk = !loading && allFiles.isNotEmpty() && !running && canExtractTo(quickParent)
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Extraire la sélection…") },
+                                enabled = !loading && selectedFiles.isNotEmpty() && !running,
+                                onClick = {
+                                    menuOpen = false
+                                    showOptions = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tout extraire ici") },
+                                enabled = quickOk,
+                                onClick = {
+                                    menuOpen = false
+                                    start(quickParent, ConflictPolicy.RENAME, null, true)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tout extraire dans « ${file.nameWithoutExtension} »") },
+                                enabled = quickOk,
+                                onClick = {
+                                    menuOpen = false
+                                    start(File(quickParent, file.nameWithoutExtension), ConflictPolicy.RENAME, null, true)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tout sélectionner") },
+                                enabled = !loading && entries.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    selected = entries.map { it.path }.toSet()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tout désélectionner") },
+                                enabled = !loading && entries.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    selected = emptySet()
+                                }
                             )
                         }
                     }
@@ -209,8 +266,11 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Archive vide, protégée par un mot de passe ou format non reconnu.",
-                            style = MaterialTheme.typography.bodyMedium
+                            if (loadError != null) "Impossible d'ouvrir cette archive : $loadError"
+                            else "Archive vide, protégée par un mot de passe ou format non reconnu.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (loadError != null) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -297,7 +357,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
             fileCount = selectedFiles.size,
             totalSize = totalSize,
             onDismiss = { showOptions = false },
-            onConfirm = { dest, policy -> start(dest, policy) }
+            onConfirm = { dest, policy, pw -> start(dest, policy, pw, false) }
         )
     }
 
@@ -431,7 +491,7 @@ private fun ExtractOptionsDialog(
     fileCount: Int,
     totalSize: Long,
     onDismiss: () -> Unit,
-    onConfirm: (File, ConflictPolicy) -> Unit
+    onConfirm: (File, ConflictPolicy, String?) -> Unit
 ) {
     val parent = archive.parentFile ?: Environment.getExternalStorageDirectory()
     val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -442,6 +502,7 @@ private fun ExtractOptionsDialog(
     var subfolder by remember { mutableStateOf(true) }
     var policy by remember { mutableStateOf(ConflictPolicy.RENAME) }
     var showPicker by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
 
     val baseDir: File? = when (base) {
         BaseKind.HERE -> parent
@@ -537,12 +598,21 @@ private fun ExtractOptionsDialog(
                     subtitle = "Le fichier existant est écrasé",
                     onClick = { policy = ConflictPolicy.OVERWRITE }
                 )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    singleLine = true,
+                    label = { Text("Mot de passe (si l'archive en a un)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
             Button(
                 enabled = writable && enoughSpace,
-                onClick = { dest?.let { onConfirm(it, policy) } }
+                onClick = { dest?.let { onConfirm(it, policy, password.ifEmpty { null }) } }
             ) { Text("Extraire") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }

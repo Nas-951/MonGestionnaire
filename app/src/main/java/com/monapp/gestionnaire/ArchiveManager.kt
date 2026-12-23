@@ -59,7 +59,8 @@ class ExtractContext(
     val policy: ConflictPolicy = ConflictPolicy.RENAME,
     val only: Set<String>? = null,
     val onProgress: (Int, String) -> Unit = { _, _ -> },
-    val isCancelled: () -> Boolean = { false }
+    val isCancelled: () -> Boolean = { false },
+    val password: String? = null
 ) {
     var count = 0
         private set
@@ -132,35 +133,97 @@ class ExtractContext(
 
 object ArchiveManager {
 
-    val SUPPORTED = listOf("zip", "jar", "tar", "tgz", "gz", "bz2", "xz", "7z", "rar", "iso", "img")
+    val SUPPORTED = listOf(
+        "zip", "jar", "aar", "war", "ear",
+        "tar", "tgz", "tbz", "tbz2", "txz", "tzst",
+        "gz", "bz2", "xz", "zst", "lz4", "lzma", "z",
+        "7z", "rar", "cab", "lzh", "lha", "xar", "cpio", "deb", "rpm",
+        "iso", "img"
+    )
+
+    // Formats lus par libarchive (RAR4, RAR5 et formats moins courants)
+    private val LIBARCHIVE_ONLY = setOf(
+        "rar", "cab", "lzh", "lha", "xar", "cpio", "deb", "rpm",
+        "tbz", "tbz2", "txz", "tzst", "zst", "lz4", "lzma", "z"
+    )
 
     fun isArchive(file: File) = file.extension.lowercase() in SUPPORTED
 
     fun list(file: File): List<ArchiveEntry> = when (file.extension.lowercase()) {
-        "zip", "jar" -> listZip(file)
+        "rar" -> listRarSafe(file)
+        in LIBARCHIVE_ONLY -> LibArchiveSupport.list(file)
+        "zip", "jar", "aar", "war", "ear" -> listZip(file)
         "tar" -> listTar(file, null)
         "tgz" -> listTar(file, "gzip")
         "gz" -> if (file.nameWithoutExtension.endsWith(".tar")) listTar(file, "gzip")
                 else listOf(ArchiveEntry(file.nameWithoutExtension, false, guessSize(file)))
         "bz2" -> if (file.nameWithoutExtension.endsWith(".tar")) listTar(file, "bzip2")
-                 else emptyList()
-        "xz" -> if (file.nameWithoutExtension.endsWith(".tar")) listTar(file, "xz") else emptyList()
-        "7z" -> list7z(file)
-        "rar" -> listRar(file)
+                 else listOf(ArchiveEntry(file.nameWithoutExtension, false, guessSize(file)))
+        "xz" -> if (file.nameWithoutExtension.endsWith(".tar")) listTar(file, "xz")
+                else listOf(ArchiveEntry(file.nameWithoutExtension, false, guessSize(file)))
+        "7z" -> list7zSafe(file)
         "iso", "img" -> Iso9660Reader(file).list()
         else -> emptyList()
     }
 
     fun extract(file: File, ctx: ExtractContext): Int = when (file.extension.lowercase()) {
-        "zip", "jar" -> extractZip(file, ctx)
+        "rar" -> extractRarSafe(file, ctx)
+        in LIBARCHIVE_ONLY -> LibArchiveSupport.extract(file, ctx)
+        "zip", "jar", "aar", "war", "ear" -> extractZip(file, ctx)
         "tar", "tgz" -> extractTar(file, ctx)
         "gz", "bz2", "xz" ->
             if (file.nameWithoutExtension.endsWith(".tar", ignoreCase = true)) extractTar(file, ctx)
             else extractSingle(file, ctx)
-        "7z" -> extract7z(file, ctx)
-        "rar" -> extractRar(file, ctx)
+        "7z" -> extract7zSafe(file, ctx)
         "iso", "img" -> Iso9660Reader(file).extractAll(ctx)
         else -> 0
+    }
+
+    // libarchive d'abord (RAR5 inclus), puis l'ancienne bibliothèque en secours
+    private fun listRarSafe(file: File): List<ArchiveEntry> {
+        val first = runCatching { LibArchiveSupport.list(file) }
+        if (first.isSuccess && first.getOrThrow().isNotEmpty()) return first.getOrThrow()
+        val second = runCatching { listRar(file) }.getOrDefault(emptyList())
+        if (second.isNotEmpty()) return second
+        first.exceptionOrNull()?.let { throw it }
+        return emptyList()
+    }
+
+    private fun extractRarSafe(file: File, ctx: ExtractContext): Int {
+        try {
+            return LibArchiveSupport.extract(file, ctx)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (ctx.count > 0) throw e
+            return try {
+                extractRar(file, ctx)
+            } catch (_: Throwable) {
+                throw e
+            }
+        }
+    }
+
+    // 7z : commons-compress d'abord, libarchive en secours
+    private fun list7zSafe(file: File): List<ArchiveEntry> {
+        val first = list7z(file)
+        if (first.isNotEmpty()) return first
+        return runCatching { LibArchiveSupport.list(file) }.getOrDefault(emptyList())
+    }
+
+    private fun extract7zSafe(file: File, ctx: ExtractContext): Int {
+        try {
+            return extract7z(file, ctx)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (ctx.count > 0) throw e
+            return try {
+                LibArchiveSupport.extract(file, ctx)
+            } catch (_: Throwable) {
+                throw e
+            }
+        }
     }
 
     private fun guessSize(f: File): Long = f.length() * 4
