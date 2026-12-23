@@ -1661,7 +1661,7 @@ private fun searchFilesRecursive(
     return matches.take(120)
 }
 
-private fun isValidFileName(name: String): Boolean =
+internal fun isValidFileName(name: String): Boolean =
     name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\u0000')
 
 private fun isInsideItself(src: File, targetDir: File): Boolean {

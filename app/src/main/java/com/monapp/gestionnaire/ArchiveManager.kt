@@ -49,6 +49,87 @@ import java.util.zip.ZipFile
 
 data class ArchiveEntry(val path: String, val isDir: Boolean, val size: Long)
 
+enum class ConflictPolicy { RENAME, SKIP, OVERWRITE }
+
+private fun normPath(p: String) = p.replace('\\', '/')
+
+/** Règles communes à tous les formats : destination, sélection, doublons, annulation. */
+class ExtractContext(
+    val destDir: File,
+    val policy: ConflictPolicy = ConflictPolicy.RENAME,
+    val only: Set<String>? = null,
+    val onProgress: (Int, String) -> Unit = { _, _ -> },
+    val isCancelled: () -> Boolean = { false }
+) {
+    var count = 0
+        private set
+    var skipped = 0
+        private set
+
+    private val selected = only?.map { normPath(it).trimEnd('/') }
+
+    fun abortIfCancelled() {
+        if (isCancelled()) throw java.util.concurrent.CancellationException("Extraction annulée")
+    }
+
+    private fun wants(name: String): Boolean {
+        val sel = selected ?: return true
+        val n = normPath(name).trimEnd('/')
+        return sel.any { n == it || n.startsWith("$it/") }
+    }
+
+    fun dir(name: String) {
+        abortIfCancelled()
+        if (only == null) ArchiveManager.safeDest(destDir, name)?.mkdirs()
+    }
+
+    /** Fichier de sortie à écrire, ou null s'il faut l'ignorer. */
+    fun fileFor(name: String): File? {
+        abortIfCancelled()
+        if (!wants(name)) return null
+        var out = ArchiveManager.safeDest(destDir, name) ?: return null
+        if (out.isDirectory) {
+            skipped++
+            return null
+        }
+        if (out.exists()) {
+            when (policy) {
+                ConflictPolicy.SKIP -> {
+                    skipped++
+                    return null
+                }
+                ConflictPolicy.RENAME -> out = uniqueDest(out.parentFile ?: destDir, out.name)
+                ConflictPolicy.OVERWRITE -> {}
+            }
+        }
+        out.parentFile?.mkdirs()
+        return out
+    }
+
+    fun write(out: File, reader: (ByteArray) -> Int) {
+        try {
+            out.outputStream().use { os ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    abortIfCancelled()
+                    val n = reader(buf)
+                    if (n < 0) break
+                    os.write(buf, 0, n)
+                }
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
+        }
+    }
+
+    fun done(name: String) {
+        count++
+        onProgress(count, name)
+    }
+}
+
+
 object ArchiveManager {
 
     val SUPPORTED = listOf("zip", "jar", "tar", "tgz", "gz", "bz2", "xz", "7z", "rar", "iso", "img")
@@ -70,12 +151,15 @@ object ArchiveManager {
         else -> emptyList()
     }
 
-    fun extract(file: File, destDir: File): Int = when (file.extension.lowercase()) {
-        "zip", "jar" -> extractZip(file, destDir)
-        "tar", "tgz", "gz", "bz2", "xz" -> extractTar(file, destDir)
-        "7z" -> extract7z(file, destDir)
-        "rar" -> extractRar(file, destDir)
-        "iso", "img" -> Iso9660Reader(file).extractAll(destDir)
+    fun extract(file: File, ctx: ExtractContext): Int = when (file.extension.lowercase()) {
+        "zip", "jar" -> extractZip(file, ctx)
+        "tar", "tgz" -> extractTar(file, ctx)
+        "gz", "bz2", "xz" ->
+            if (file.nameWithoutExtension.endsWith(".tar", ignoreCase = true)) extractTar(file, ctx)
+            else extractSingle(file, ctx)
+        "7z" -> extract7z(file, ctx)
+        "rar" -> extractRar(file, ctx)
+        "iso", "img" -> Iso9660Reader(file).extractAll(ctx)
         else -> 0
     }
 
@@ -89,25 +173,34 @@ object ArchiveManager {
         }
     } catch (_: Exception) { emptyList() }
 
-    private fun extractZip(file: File, destDir: File): Int {
-        var count = 0
+    private fun extractSingle(file: File, ctx: ExtractContext): Int {
+        val compression = when (file.extension.lowercase()) {
+            "gz" -> "gzip"
+            "bz2" -> "bzip2"
+            else -> "xz"
+        }
+        val name = file.nameWithoutExtension
+        val out = ctx.fileFor(name) ?: return ctx.count
+        openTarStream(file, compression).use { input -> ctx.write(out) { input.read(it) } }
+        ctx.done(name)
+        return ctx.count
+    }
+
+    private fun extractZip(file: File, ctx: ExtractContext): Int {
         ZipFile(file).use { zf ->
             val entries = zf.entries()
             while (entries.hasMoreElements()) {
                 val e = entries.nextElement()
-                val out = safeDest(destDir, e.name) ?: continue
                 if (e.isDirectory) {
-                    out.mkdirs()
+                    ctx.dir(e.name)
                     continue
                 }
-                out.parentFile?.mkdirs()
-                zf.getInputStream(e).use { input ->
-                    out.outputStream().use { input.copyTo(it) }
-                }
-                count++
+                val out = ctx.fileFor(e.name) ?: continue
+                zf.getInputStream(e).use { input -> ctx.write(out) { input.read(it) } }
+                ctx.done(e.name)
             }
         }
-        return count
+        return ctx.count
     }
 
     internal fun safeDest(destDir: File, name: String): File? {
@@ -139,8 +232,7 @@ object ArchiveManager {
         }
     } catch (_: Exception) { emptyList() }
 
-    private fun extractTar(file: File, destDir: File): Int {
-        var count = 0
+    private fun extractTar(file: File, ctx: ExtractContext): Int {
         val compression = when (file.extension.lowercase()) {
             "tgz" -> "gzip"
             "gz" -> "gzip"
@@ -148,31 +240,22 @@ object ArchiveManager {
             "xz" -> "xz"
             else -> null
         }
-
-        try {
-            TarArchiveInputStream(openTarStream(file, compression)).use { tin ->
-                var e: TarArchiveEntry? = tin.nextTarEntry
-                while (e != null) {
-                    val out = safeDest(destDir, e.name)
-                    if (out == null) {
-                        e = tin.nextTarEntry
-                        continue
+        TarArchiveInputStream(openTarStream(file, compression)).use { tin ->
+            var e: TarArchiveEntry? = tin.nextTarEntry
+            while (e != null) {
+                if (e.isDirectory) {
+                    ctx.dir(e.name)
+                } else if (e.isFile) {
+                    val out = ctx.fileFor(e.name)
+                    if (out != null) {
+                        ctx.write(out) { tin.read(it) }
+                        ctx.done(e.name)
                     }
-
-                    if (e.isDirectory) {
-                        out.mkdirs()
-                    } else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { tin.copyTo(it) }
-                        count++
-                    }
-
-                    e = tin.nextTarEntry
                 }
+                e = tin.nextTarEntry
             }
-        } catch (_: Exception) { }
-
-        return count
+        }
+        return ctx.count
     }
 
     private fun list7z(file: File): List<ArchiveEntry> = try {
@@ -183,38 +266,23 @@ object ArchiveManager {
         }
     } catch (_: Exception) { emptyList() }
 
-    private fun extract7z(file: File, destDir: File): Int {
-        var count = 0
-        try {
-            SevenZFile(file).use { sz ->
-                var e = sz.nextEntry
-                while (e != null) {
-                    val out = safeDest(destDir, e.name)
-                    if (out == null) {
-                        e = sz.nextEntry
-                        continue
+    private fun extract7z(file: File, ctx: ExtractContext): Int {
+        SevenZFile(file).use { sz ->
+            var e = sz.nextEntry
+            while (e != null) {
+                if (e.isDirectory) {
+                    ctx.dir(e.name)
+                } else {
+                    val out = ctx.fileFor(e.name)
+                    if (out != null) {
+                        ctx.write(out) { sz.read(it) }
+                        ctx.done(e.name)
                     }
-
-                    if (e.isDirectory) {
-                        out.mkdirs()
-                    } else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { os ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = sz.read(buf)
-                                if (n < 0) break
-                                os.write(buf, 0, n)
-                            }
-                        }
-                        count++
-                    }
-
-                    e = sz.nextEntry
                 }
+                e = sz.nextEntry
             }
-        } catch (_: Exception) { }
-        return count
+        }
+        return ctx.count
     }
 
     private fun listRar(file: File): List<ArchiveEntry> = try {
@@ -225,24 +293,25 @@ object ArchiveManager {
         }
     } catch (_: Exception) { emptyList() }
 
-    private fun extractRar(file: File, destDir: File): Int {
-        var count = 0
-        try {
-            com.github.junrar.Archive(file).use { rar ->
-                for (h in rar.fileHeaders) {
-                    val name = h.fileNameString ?: continue
-                    val out = safeDest(destDir, name) ?: continue
-                    if (h.isDirectory) {
-                        out.mkdirs()
-                        continue
-                    }
-                    out.parentFile?.mkdirs()
-                    FileOutputStream(out).use { rar.extractFile(h, it) }
-                    count++
+    private fun extractRar(file: File, ctx: ExtractContext): Int {
+        com.github.junrar.Archive(file).use { rar ->
+            for (h in rar.fileHeaders) {
+                val name = h.fileNameString ?: continue
+                if (h.isDirectory) {
+                    ctx.dir(name)
+                    continue
                 }
+                val out = ctx.fileFor(name) ?: continue
+                try {
+                    FileOutputStream(out).use { rar.extractFile(h, it) }
+                } catch (e: Exception) {
+                    out.delete()
+                    throw e
+                }
+                ctx.done(name)
             }
-        } catch (_: Exception) { }
-        return count
+        }
+        return ctx.count
     }
 }
 
@@ -348,43 +417,38 @@ class Iso9660Reader(private val file: File) {
         return out.sortedWith(compareBy({ !it.isDir }, { it.path }))
     }
 
-    fun extractAll(destDir: File): Int {
-        var count = 0
+    fun extractAll(ctx: ExtractContext): Int {
         val root = readRootRecord() ?: return 0
 
         fun walk(lba: Long, size: Long, prefix: String, depth: Int) {
             if (depth > 6) return
             for (r in listDir(lba, size)) {
                 val path = prefix + r.name
-                val out = ArchiveManager.safeDest(destDir, path) ?: continue
-
                 if (r.isDir) {
-                    out.mkdirs()
-                    if (depth < 6) {
-                        walk(r.lba, r.size, "$path/", depth + 1)
-                    }
+                    ctx.dir(path)
+                    if (depth < 6) walk(r.lba, r.size, "$path/", depth + 1)
                 } else {
-                    out.parentFile?.mkdirs()
+                    val out = ctx.fileFor(path) ?: continue
                     RandomAccessFile(file, "r").use { raf ->
                         raf.seek(r.lba * SECTOR)
-                        out.outputStream().use { os ->
-                            val buf = ByteArray(64 * 1024)
-                            var left = r.size
-                            while (left > 0) {
+                        var left = r.size
+                        ctx.write(out) { buf ->
+                            if (left <= 0) {
+                                -1
+                            } else {
                                 val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                                if (n < 0) break
-                                os.write(buf, 0, n)
-                                left -= n
+                                if (n > 0) left -= n
+                                n
                             }
                         }
                     }
-                    count++
+                    ctx.done(path)
                 }
             }
         }
 
         walk(root.lba, root.size, "", 0)
-        return count
+        return ctx.count
     }
 
     fun extractFile(relativePath: String, dest: File): Boolean {
@@ -426,129 +490,6 @@ class Iso9660Reader(private val file: File) {
 
         return true
     }
-}
-
-@Composable
-fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var entries by remember { mutableStateOf<List<ArchiveEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var extracting by remember { mutableStateOf(false) }
-
-    LaunchedEffect(file.absolutePath) {
-        entries = withContext(Dispatchers.IO) {
-            runCatching { ArchiveManager.list(file) }.getOrDefault(emptyList())
-        }
-        loading = false
-    }
-
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = {
-            Text(
-                "🗜️ ${file.name}",
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        },
-        text = {
-            Column {
-                if (loading) {
-                    CircularProgressIndicator()
-                } else if (entries.isEmpty()) {
-                    Text(
-                        "Archive vide ou format non reconnu.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    Text(
-                        "${entries.size} entrée(s)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(entries, key = { it.path }) { e ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    if (e.isDir) Icons.Filled.Folder else Icons.Filled.InsertDriveFile,
-                                    contentDescription = null,
-                                    tint = if (e.isDir) Color(0xFFF97316)
-                                    else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    e.path,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                if (!e.isDir) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        formatSize(e.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (extracting) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !loading && entries.isNotEmpty() && !extracting,
-                onClick = {
-                    extracting = true
-                    scope.launch {
-                        val dest = uniqueDest(
-                            Environment.getExternalStoragePublicDirectory(
-                                Environment.DIRECTORY_DOWNLOADS
-                            ),
-                            file.nameWithoutExtension
-                        )
-                        dest.mkdirs()
-
-                        val n = withContext(Dispatchers.IO) {
-                            runCatching {
-                                ArchiveManager.extract(file, dest)
-                            }.getOrDefault(0)
-                        }
-
-                        extracting = false
-                        Toast.makeText(
-                            context,
-                            if (n > 0) "${n} fichier(s) extraits dans Download/${dest.name}"
-                            else "Extraction impossible",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        onClose()
-                    }
-                }
-            ) {
-                Text("📦 Extraire")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) {
-                Text("Fermer")
-            }
-        }
-    )
 }
 
 @Composable
@@ -672,73 +613,3 @@ fun MediaPlayerScreen(file: File, onClose: () -> Unit) {
         }
     }
 }
-
-object RootHelper {
-
-    fun isRootAvailable(): Boolean = try {
-        val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "true"))
-        val ok = p.waitFor() == 0
-        p.destroy()
-        ok
-    } catch (_: Exception) {
-        false
-    }
-
-    fun smartList(): List<File> {
-        val direct = File("/").listFiles()?.filter { !it.name.startsWith(".") }
-        if (!direct.isNullOrEmpty()) return direct
-        if (!isRootAvailable()) return emptyList()
-        return suList("/")
-    }
-
-    fun suList(path: String): List<File> = try {
-        val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "ls -1A '$path'"))
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor()
-        p.destroy()
-
-        out.lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { File(path.trimEnd('/'), it) }
-    } catch (_: Exception) {
-        emptyList()
-    }
-
-    fun suRead(path: String, maxChars: Int = 200_000): String? = try {
-        val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat '$path'"))
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor()
-        p.destroy()
-
-        if (out.length > maxChars) {
-            out.take(maxChars) + "\n...(tronqué)"
-        } else {
-            out
-        }
-    } catch (_: Exception) {
-        null
-    }
-
-    fun copyToCache(path: String, context: Context): File? {
-        val name = path.substringAfterLast('/')
-        val dest = File(context.cacheDir, "root_$name")
-
-        return try {
-            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat '$path'"))
-            dest.outputStream().use { out -> p.inputStream.copyTo(out) }
-            p.waitFor()
-            p.destroy()
-
-            if (dest.length() > 0) dest else {
-                dest.delete()
-                null
-            }
-        } catch (_: Exception) {
-            dest.delete()
-            null
-        }
-    }
-}
-
-
