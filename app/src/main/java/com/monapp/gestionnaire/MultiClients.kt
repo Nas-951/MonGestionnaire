@@ -254,7 +254,7 @@ fun SftpClientScreen() {
                                         )
                                         downloads.mkdirs()
                                         val ok = withContext(Dispatchers.IO) {
-                                            ch.get(remotePath, File(downloads, entry.name).outputStream())
+                                            uniqueDest(downloads, entry.name).outputStream().use { ch.get(remotePath, it) }
                                             true
                                         }
                                         Toast.makeText(
@@ -540,7 +540,7 @@ fun WebDavScreen() {
                                         Environment.DIRECTORY_DOWNLOADS
                                     )
                                     downloads.mkdirs()
-                                    val dest = File(downloads, entry.name)
+                                    val dest = uniqueDest(downloads, entry.name)
                                     withContext(Dispatchers.IO) {
                                         http.newCall(req).execute().use { resp ->
                                             if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")

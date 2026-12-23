@@ -88,7 +88,7 @@ private fun ftpList(client: FTPClient, path: String): List<RemoteEntry> {
 }
 
 private fun ftpDownload(client: FTPClient, remotePath: String, destFile: File): Boolean =
-    client.retrieveFile(remotePath, destFile.outputStream())
+    destFile.outputStream().use { client.retrieveFile(remotePath, it) }
 
 private fun ftpUpload(client: FTPClient, localFile: File, remotePath: String): Boolean =
     client.storeFile(remotePath, localFile.inputStream())
@@ -295,7 +295,7 @@ fun FtpClientScreen() {
                                                 Environment.DIRECTORY_DOWNLOADS
                                             )
                                             downloads.mkdirs()
-                                            val dest = File(downloads, entry.name)
+                                            val dest = uniqueDest(downloads, entry.name)
                                             val ok = withContext(Dispatchers.IO) {
                                                 ftpDownload(c, remotePath, dest)
                                             }

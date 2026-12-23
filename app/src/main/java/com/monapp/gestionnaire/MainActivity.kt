@@ -526,6 +526,14 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             Toast.makeText(context, "Dossier en lecture seule", Toast.LENGTH_SHORT).show()
             return
         }
+        if (isInsideItself(clip.file, currentDir)) {
+            Toast.makeText(context, "Impossible de coller un dossier dans lui-même", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (clip.action == ClipboardAction.CUT && clip.file.parentFile?.absolutePath == currentDir.absolutePath) {
+            Toast.makeText(context, "L'élément est déjà dans ce dossier", Toast.LENGTH_SHORT).show()
+            return
+        }
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 try {
@@ -1052,23 +1060,57 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                     if (rowItems.isEmpty() && !isLoadingList) {
                         EmptyStateView("La corbeille est vide.")
                     } else {
+                        var confirmEmptyTrash by remember { mutableStateOf(false) }
+                        var pendingDelete by remember { mutableStateOf<Pair<File, File>?>(null) }
+                        if (confirmEmptyTrash) {
+                            AlertDialog(
+                                onDismissRequest = { confirmEmptyTrash = false },
+                                title = { Text("Vider la corbeille ?") },
+                                text = { Text("Tous les éléments seront supprimés définitivement.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        confirmEmptyTrash = false
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                deleteRecursively(trashRootDir)
+                                                trashRootDir.mkdirs()
+                                                trashMetaDir.mkdirs()
+                                            }
+                                            refreshTrigger++
+                                            Toast.makeText(context, "Corbeille vidée", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }) { Text("Vider") }
+                                },
+                                dismissButton = { TextButton(onClick = { confirmEmptyTrash = false }) { Text("Annuler") } }
+                            )
+                        }
+                        pendingDelete?.let { (toDelete, meta) ->
+                            AlertDialog(
+                                onDismissRequest = { pendingDelete = null },
+                                title = { Text("Supprimer définitivement ?") },
+                                text = { Text("Cet élément ne pourra plus être récupéré.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        pendingDelete = null
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                deleteRecursively(toDelete)
+                                                meta.delete()
+                                            }
+                                            refreshTrigger++
+                                        }
+                                    }) { Text("Supprimer") }
+                                },
+                                dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Annuler") } }
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.End
                         ) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        deleteRecursively(trashRootDir)
-                                        trashRootDir.mkdirs()
-                                        trashMetaDir.mkdirs()
-                                    }
-                                    refreshTrigger++
-                                    Toast.makeText(context, "Corbeille vid\u00e9e", Toast.LENGTH_SHORT).show()
-                                }
-                            }) {
+                            TextButton(onClick = { confirmEmptyTrash = true }) {
                                 Text("Vider la corbeille")
                             }
                         }
@@ -1129,15 +1171,7 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                             }) {
                                                 Icon(Icons.Filled.Restore, contentDescription = "Restaurer")
                                             }
-                                            IconButton(onClick = {
-                                                scope.launch {
-                                                    withContext(Dispatchers.IO) {
-                                                        deleteRecursively(trashed)
-                                                        metaFile.delete()
-                                                    }
-                                                    refreshTrigger++
-                                                }
-                                            }) {
+                                            IconButton(onClick = { pendingDelete = Pair(trashed, metaFile) }) {
                                                 Icon(Icons.Filled.DeleteForever, contentDescription = "Supprimer d\u00e9finitivement")
                                             }
                                         }
@@ -1340,7 +1374,15 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 TextButton(onClick = {
                     val trimmed = newItemName.trim()
                     if (trimmed.isEmpty() || !currentDirWritable) return@TextButton
+                    if (!isValidFileName(trimmed)) {
+                        Toast.makeText(context, "Nom invalide", Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
                     val target = File(currentDir, if (!isFolder && !trimmed.contains('.')) "$trimmed.txt" else trimmed)
+                    if (target.exists()) {
+                        Toast.makeText(context, "Un élément porte déjà ce nom", Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
                     val ok = try {
                         if (isFolder) {
                             target.mkdirs()
@@ -1388,6 +1430,15 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                     val clean = renameText.trim()
                     if (clean.isNotEmpty() && targetFile.parentFile != null) {
                         val dest = File(targetFile.parentFile, clean)
+                        if (!isValidFileName(clean)) {
+                            Toast.makeText(context, "Nom invalide", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        val sameFile = dest.absolutePath.equals(targetFile.absolutePath, ignoreCase = true)
+                        if (dest.exists() && !sameFile) {
+                            Toast.makeText(context, "Un élément porte déjà ce nom", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
                         val ok = targetFile.renameTo(dest)
                         renameTarget = null
                         if (ok) {
@@ -1610,7 +1661,21 @@ private fun searchFilesRecursive(
     return matches.take(120)
 }
 
-private fun uniqueDest(parent: File, name: String): File {
+private fun isValidFileName(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\u0000')
+
+private fun isInsideItself(src: File, targetDir: File): Boolean {
+    if (!src.isDirectory) return false
+    return try {
+        val s = src.canonicalPath
+        val t = targetDir.canonicalPath
+        t == s || t.startsWith(s + File.separator)
+    } catch (_: Exception) {
+        false
+    }
+}
+
+internal fun uniqueDest(parent: File, name: String): File {
     var candidate = File(parent, name)
     if (!candidate.exists()) return candidate
     val dot = name.lastIndexOf('.')

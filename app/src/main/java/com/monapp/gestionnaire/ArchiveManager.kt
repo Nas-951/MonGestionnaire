@@ -496,7 +496,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                 onClick = {
                     extracting = true
                     scope.launch {
-                        val dest = File(
+                        val dest = uniqueDest(
                             Environment.getExternalStoragePublicDirectory(
                                 Environment.DIRECTORY_DOWNLOADS
                             ),

@@ -1,4 +1,4 @@
-﻿package com.monapp.gestionnaire
+package com.monapp.gestionnaire
 
 import android.os.Environment
 import android.widget.Toast
@@ -33,33 +33,41 @@ private fun isEditableSharedTextFile(file: File): Boolean {
     return insideShared && file.canWrite()
 }
 
-private fun readEditableTextSafe(file: File, maxLines: Int = 2000, maxChars: Int = 200_000): String {
-    return try {
-        val sb = StringBuilder()
-        var lines = 0
-        file.bufferedReader().use { reader ->
-            var line: String?
-            while (reader.readLine().also { line = it } != null && lines < maxLines && sb.length < maxChars) {
-                if (sb.isNotEmpty()) sb.append('\n')
-                sb.append(line)
-                lines++
-            }
+private const val MAX_TEXT_BYTES = 200_000
+
+private data class TextLoad(val text: String, val complete: Boolean)
+
+// "complete" est vrai seulement si tout le fichier a été lu sans perte.
+private fun loadText(file: File): TextLoad = try {
+    val buffer = ByteArray(MAX_TEXT_BYTES + 1)
+    var total = 0
+    file.inputStream().use { input ->
+        while (total < buffer.size) {
+            val n = input.read(buffer, total, buffer.size - total)
+            if (n < 0) break
+            total += n
         }
-        if (sb.length >= maxChars) {
-            sb.take(maxChars).toString() + "\n\n...(fichier tronqué)"
-        } else {
-            sb.toString()
-        }
-    } catch (_: Exception) {
-        "Impossible de lire ce fichier en mode texte."
     }
+    if (total > MAX_TEXT_BYTES) {
+        val start = String(buffer, 0, MAX_TEXT_BYTES, Charsets.UTF_8)
+        TextLoad("$start\n\n...(fichier trop grand : lecture seule)", false)
+    } else {
+        val text = String(buffer, 0, total, Charsets.UTF_8)
+        // Un fichier qui n'est pas en UTF-8 serait abîmé à l'enregistrement.
+        val lossless = text.toByteArray(Charsets.UTF_8).contentEquals(buffer.copyOf(total))
+        TextLoad(text, lossless)
+    }
+} catch (_: Exception) {
+    TextLoad("Impossible de lire ce fichier en mode texte.", false)
 }
 
 @Composable
 fun TextEditor(file: File, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val canEdit = remember(file.absolutePath) { isEditableSharedTextFile(file) }
+    val writable = remember(file.absolutePath) { isEditableSharedTextFile(file) }
+    var complete by remember(file.absolutePath) { mutableStateOf(false) }
+    val canEdit = writable && complete
 
     var content by remember(file.absolutePath) { mutableStateOf("Chargement...") }
     var loading by remember(file.absolutePath) { mutableStateOf(true) }
@@ -68,7 +76,9 @@ fun TextEditor(file: File, onClose: () -> Unit) {
 
     LaunchedEffect(file.absolutePath) {
         loading = true
-        content = withContext(Dispatchers.IO) { readEditableTextSafe(file) }
+        val result = withContext(Dispatchers.IO) { loadText(file) }
+        content = result.text
+        complete = result.complete
         loading = false
         dirty = false
     }
