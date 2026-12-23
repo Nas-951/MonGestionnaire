@@ -43,6 +43,7 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.0")
     implementation("org.tukaani:xz:1.9")
     implementation("com.github.junrar:junrar:7.5.5")
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
 
     // Visionneuse image / lecteur média
     implementation("io.coil-kt:coil-compose:2.6.0")
