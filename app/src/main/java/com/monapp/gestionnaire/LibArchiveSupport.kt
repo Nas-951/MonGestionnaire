@@ -34,10 +34,14 @@ object LibArchiveSupport {
         0L
     }
 
-    private fun nameOf(entry: Long): String {
-        val raw = LaEntry.pathnameUtf8(entry) ?: LaEntry.pathname(entry) ?: return ""
-        return String(raw, Charsets.UTF_8)
+    private fun toText(value: Any?): String? = when (value) {
+        is String -> value
+        is ByteArray -> String(value, Charsets.UTF_8)
+        else -> null
     }
+
+    private fun nameOf(entry: Long): String =
+        toText(LaEntry.pathnameUtf8(entry)) ?: toText(LaEntry.pathname(entry)) ?: ""
 
     private fun open(file: File, password: String?): Long {
         val archive = Archive.readNew()
