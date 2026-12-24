@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,8 @@ import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry as LaEntry
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -103,6 +107,50 @@ object ArchiveWriter {
         bb.put(buf, 0, n)
         bb.flip()
         Archive.writeData(archive, bb)
+    }
+
+    /**
+     * Découpe l'archive en volumes nom.ext.001, .002... en partant de la fin et en raccourcissant
+     * l'original au fur et à mesure : il faut seulement la place d'un volume en plus.
+     */
+    fun split(archiveFile: File, partSize: Long, onStep: (String) -> Unit): List<File> {
+        val total = archiveFile.length()
+        if (partSize <= 0 || total <= partSize) return listOf(archiveFile)
+        val n = ((total + partSize - 1) / partSize).toInt()
+        val width = maxOf(3, n.toString().length)
+        val dir = archiveFile.parentFile ?: throw Exception("Dossier introuvable")
+        fun partFile(i: Int) = File(dir, archiveFile.name + "." + i.toString().padStart(width, '0'))
+        for (i in 1..n) {
+            if (partFile(i).exists()) throw Exception("Un volume existe déjà : ${partFile(i).name}")
+        }
+        val parts = ArrayList<File>()
+        RandomAccessFile(archiveFile, "rw").use { raf ->
+            val buf = ByteArray(1 shl 20)
+            for (i in n - 1 downTo 0) {
+                val start = i.toLong() * partSize
+                val part = partFile(i + 1)
+                onStep("Volume ${i + 1} / $n")
+                raf.seek(start)
+                var left = raf.length() - start
+                try {
+                    FileOutputStream(part).use { os ->
+                        while (left > 0) {
+                            val r = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                            if (r < 0) break
+                            os.write(buf, 0, r)
+                            left -= r
+                        }
+                    }
+                } catch (e: Throwable) {
+                    part.delete()
+                    throw e
+                }
+                raf.setLength(start)
+                parts.add(part)
+            }
+        }
+        archiveFile.delete()
+        return parts.sortedBy { it.name }
     }
 
     fun create(
@@ -254,7 +302,8 @@ private data class PackOutcome(
     val count: Int,
     val size: Long,
     val error: String?,
-    val cancelled: Boolean
+    val cancelled: Boolean,
+    val parts: Int = 1
 )
 
 private fun uniqueOut(dir: File, base: String, ext: String): File {
@@ -305,7 +354,7 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
         }
     }
 
-    fun start(dest: File, format: PackFormat, level: PackLevel, name: String, password: String?) {
+    fun start(dest: File, format: PackFormat, level: PackLevel, name: String, password: String?, partSize: Long?) {
         showOptions = false
         running = true
         progressBytes = 0L
@@ -335,16 +384,23 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
                         },
                         isCancelled = { cancelFlag.get() }
                     )
-                    Pair(out, n)
+                    val pieces = if (partSize != null) {
+                        currentName = "Division en volumes…"
+                        ArchiveWriter.split(out, partSize) { currentName = it }
+                    } else {
+                        listOf(out)
+                    }
+                    Triple(pieces, n, pieces.sumOf { it.length() })
                 }
             }
             val ex = r.exceptionOrNull()
             val cancelled = ex is java.util.concurrent.CancellationException
-            val pair = r.getOrNull()
+            val done = r.getOrNull()
             result = PackOutcome(
-                file = pair?.first,
-                count = pair?.second ?: 0,
-                size = pair?.first?.length() ?: 0L,
+                file = done?.first?.firstOrNull(),
+                count = done?.second ?: 0,
+                size = done?.third ?: 0L,
+                parts = done?.first?.size ?: 1,
                 error = if (ex == null || cancelled) null else (ex.message ?: ex.javaClass.simpleName),
                 cancelled = cancelled
             )
@@ -476,7 +532,7 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
             singleFileOk = onlyOneFile,
             summary = summary,
             onDismiss = { showOptions = false },
-            onConfirm = { dest, format, level, name, pw -> start(dest, format, level, name, pw) }
+            onConfirm = { dest, format, level, name, pw, part -> start(dest, format, level, name, pw, part) }
         )
     }
 
@@ -538,6 +594,7 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
                         Text("Erreur : ${r.error}", color = MaterialTheme.colorScheme.error)
                     } else if (!r.cancelled && r.file != null) {
                         Text("${r.count} fichier(s) · ${formatSize(r.size)}")
+                        if (r.parts > 1) Text("${r.parts} volumes")
                         Spacer(Modifier.height(8.dp))
                         Text(
                             r.file.absolutePath,
@@ -575,7 +632,7 @@ private fun PackOptionsDialog(
     singleFileOk: Boolean,
     summary: String,
     onDismiss: () -> Unit,
-    onConfirm: (File, PackFormat, PackLevel, String, String?) -> Unit
+    onConfirm: (File, PackFormat, PackLevel, String, String?, Long?) -> Unit
 ) {
     val context = LocalContext.current
     val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -587,6 +644,9 @@ private fun PackOptionsDialog(
     var base by remember { mutableStateOf(if (canExtractTo(baseDir)) BaseKind.HERE else BaseKind.DOWNLOADS) }
     var custom by remember { mutableStateOf<File?>(null) }
     var showPicker by remember { mutableStateOf(false) }
+    var split by remember { mutableStateOf(false) }
+    var sizeText by remember { mutableStateOf("100") }
+    var unitGb by remember { mutableStateOf(false) }
 
     val destDir: File? = when (base) {
         BaseKind.HERE -> baseDir
@@ -596,6 +656,11 @@ private fun PackOptionsDialog(
     val writable = destDir != null && canExtractTo(destDir)
     val cleanName = name.trim()
     val nameOk = isValidFileName(cleanName)
+    val sizeValue = sizeText.toLongOrNull()
+    val partBytes: Long? = if (split && sizeValue != null && sizeValue > 0) {
+        sizeValue * (if (unitGb) 1_073_741_824L else 1_048_576L)
+    } else null
+    val splitOk = !split || partBytes != null
     val levelUsed = format != PackFormat.TAR && format != PackFormat.ISO
 
     AlertDialog(
@@ -669,6 +734,54 @@ private fun PackOptionsDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Diviser en volumes",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Switch(checked = split, onCheckedChange = { split = it })
+                }
+                if (split) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = sizeText,
+                            onValueChange = { sizeText = it.filter { c -> c.isDigit() }.take(6) },
+                            singleLine = true,
+                            label = { Text("Taille d'un volume") },
+                            isError = !splitOk,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            modifier = Modifier.clickable { unitGb = false },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = !unitGb, onClick = { unitGb = false })
+                            Text("Mo", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(
+                            modifier = Modifier.clickable { unitGb = true },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = unitGb, onClick = { unitGb = true })
+                            Text("Go", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Row {
+                        TextButton(onClick = { sizeText = "100"; unitGb = false }) { Text("100 Mo") }
+                        TextButton(onClick = { sizeText = "700"; unitGb = false }) { Text("700 Mo") }
+                        TextButton(onClick = { sizeText = "1"; unitGb = true }) { Text("1 Go") }
+                        TextButton(onClick = { sizeText = "3900"; unitGb = false }) { Text("FAT32") }
+                    }
+                    Text(
+                        "Volumes : nom.ext.001, .002… Pour les rouvrir, ouvrez le .001 dans l'application (ou joignez-les avec 7-Zip). Gardez-les tous dans le même dossier.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("Enregistrer dans", style = MaterialTheme.typography.labelLarge)
                 OptionRow(
                     selected = base == BaseKind.HERE,
@@ -703,10 +816,10 @@ private fun PackOptionsDialog(
         },
         confirmButton = {
             Button(
-                enabled = writable && nameOk,
+                enabled = writable && nameOk && splitOk,
                 onClick = {
                     val f = if (format.single && !singleFileOk) PackFormat.ZIP else format
-                    destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }) }
+                    destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }, partBytes) }
                 }
             ) { Text("Créer") }
         },

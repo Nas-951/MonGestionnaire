@@ -66,6 +66,20 @@ object LibArchiveSupport {
         null
     }
 
+    /** Vrai si au moins un fichier de l'archive est chiffré. */
+    fun hasEncryptedEntries(file: File): Boolean {
+        val archive = open(file, null)
+        try {
+            while (true) {
+                val entry = Archive.readNextHeader(archive)
+                if (entry == 0L) return false
+                if (LaEntry.isEncrypted(entry)) return true
+            }
+        } finally {
+            runCatching { Archive.free(archive) }
+        }
+    }
+
     fun list(file: File, password: String? = null): List<ArchiveEntry> {
         val archive = open(file, password)
         try {

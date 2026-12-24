@@ -55,6 +55,11 @@ internal fun canExtractTo(dir: File): Boolean {
     return e.isDirectory && e.canWrite()
 }
 
+private fun friendlyError(e: String): String =
+    if (e.contains("assphrase", true) || e.contains("password", true) || e.contains("mot de passe", true))
+        "Mot de passe requis ou incorrect. Saisissez-le dans le menu d'extraction."
+    else e
+
 private fun entryName(path: String) = path.replace('\\', '/').trimEnd('/').substringAfterLast('/')
 
 @Composable
@@ -76,7 +81,10 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
     val cancelFlag = remember { AtomicBoolean(false) }
 
     DisposableEffect(Unit) {
-        onDispose { cancelFlag.set(true) }
+        onDispose {
+            cancelFlag.set(true)
+            ArchiveManager.release(file)
+        }
     }
 
     LaunchedEffect(file.absolutePath) {
@@ -217,11 +225,11 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Tout extraire dans « ${file.nameWithoutExtension} »") },
+                                text = { Text("Tout extraire dans « ${ArchiveManager.displayBaseName(file)} »") },
                                 enabled = quickOk,
                                 onClick = {
                                     menuOpen = false
-                                    start(File(quickParent, file.nameWithoutExtension), ConflictPolicy.RENAME, null, true)
+                                    start(File(quickParent, ArchiveManager.displayBaseName(file)), ConflictPolicy.RENAME, null, true)
                                 }
                             )
                             DropdownMenuItem(
@@ -422,7 +430,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                     if (r.skipped > 0) Text("${r.skipped} ignoré(s) (déjà présents)")
                     if (r.error != null) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Erreur : ${r.error}", color = MaterialTheme.colorScheme.error)
+                        Text("Erreur : ${friendlyError(r.error)}", color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -495,7 +503,7 @@ private fun ExtractOptionsDialog(
 ) {
     val parent = archive.parentFile ?: Environment.getExternalStorageDirectory()
     val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-    val name = archive.nameWithoutExtension
+    val name = ArchiveManager.displayBaseName(archive)
 
     var base by remember { mutableStateOf(if (canExtractTo(parent)) BaseKind.HERE else BaseKind.DOWNLOADS) }
     var custom by remember { mutableStateOf<File?>(null) }

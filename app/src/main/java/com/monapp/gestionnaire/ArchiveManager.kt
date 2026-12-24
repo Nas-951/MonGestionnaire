@@ -147,9 +147,87 @@ object ArchiveManager {
         "tbz", "tbz2", "txz", "tzst", "zst", "lz4", "lzma", "z"
     )
 
-    fun isArchive(file: File) = file.extension.lowercase() in SUPPORTED
+    fun isArchive(file: File) = file.extension.lowercase() in SUPPORTED || splitBaseName(file) != null
 
-    fun list(file: File): List<ArchiveEntry> = when (file.extension.lowercase()) {
+    // ----- Archives en plusieurs volumes : nom.ext.001, nom.ext.002... -----
+    private val splitRegex = Regex("^(.+)\\.(\\d{3,})$")
+    private val joinedTemps = HashMap<String, File>()
+
+    /** Pour « nom.zip.001 », renvoie « nom.zip » ; sinon null. */
+    fun splitBaseName(file: File): String? {
+        val m = splitRegex.matchEntire(file.name) ?: return null
+        val base = m.groupValues[1]
+        return if (File(base).extension.lowercase() in SUPPORTED) base else null
+    }
+
+    /** Nom sans extension, sans « .001 » ni « .tar » : sert de nom de dossier. */
+    fun displayBaseName(file: File): String {
+        var name = File(splitBaseName(file) ?: file.name).nameWithoutExtension
+        if (name.endsWith(".tar", ignoreCase = true)) name = name.dropLast(4)
+        return name
+    }
+
+    private fun tempKey(file: File): String =
+        Integer.toHexString((file.parentFile?.absolutePath + "/" + (splitBaseName(file) ?: file.name)).hashCode())
+
+    /** Colle les volumes dans un fichier temporaire pour pouvoir les lire comme une seule archive. */
+    @Synchronized
+    private fun resolve(file: File): File {
+        val base = splitBaseName(file) ?: return file
+        val dir = file.parentFile ?: return file
+        val width = splitRegex.matchEntire(file.name)!!.groupValues[2].length
+        val parts = ArrayList<File>()
+        var i = 1
+        while (true) {
+            val p = File(dir, base + "." + i.toString().padStart(width, '0'))
+            if (!p.isFile) break
+            parts.add(p)
+            i++
+        }
+        if (parts.isEmpty()) throw IllegalStateException("Premier volume (.001) introuvable")
+        val total = parts.sumOf { it.length() }
+        val key = tempKey(file)
+        joinedTemps[key]?.let { if (it.isFile && it.length() == total) return it }
+        val root = File(System.getProperty("java.io.tmpdir") ?: dir.absolutePath, "volumes")
+        val sub = File(root, key).apply { mkdirs() }
+        val out = File(sub, base)
+        try {
+            out.outputStream().use { os ->
+                val buf = ByteArray(1 shl 20)
+                for (p in parts) {
+                    p.inputStream().use { input ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            os.write(buf, 0, n)
+                        }
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
+        }
+        joinedTemps[key] = out
+        return out
+    }
+
+    /** Supprime le fichier temporaire créé pour une archive en volumes. */
+    @Synchronized
+    fun release(file: File) {
+        if (splitBaseName(file) == null) return
+        val key = tempKey(file)
+        joinedTemps.remove(key)?.let {
+            it.delete()
+            it.parentFile?.delete()
+        }
+    }
+
+    fun list(file: File): List<ArchiveEntry> = listReal(resolve(file))
+
+    fun extract(file: File, ctx: ExtractContext): Int = extractReal(resolve(file), ctx)
+
+    private fun listReal(file: File): List<ArchiveEntry> = when (file.extension.lowercase()) {
         "rar" -> listRarSafe(file)
         in LIBARCHIVE_ONLY -> LibArchiveSupport.list(file)
         "zip", "jar", "aar", "war", "ear" -> listZip(file)
@@ -166,10 +244,10 @@ object ArchiveManager {
         else -> emptyList()
     }
 
-    fun extract(file: File, ctx: ExtractContext): Int = when (file.extension.lowercase()) {
+    private fun extractReal(file: File, ctx: ExtractContext): Int = when (file.extension.lowercase()) {
         "rar" -> extractRarSafe(file, ctx)
         in LIBARCHIVE_ONLY -> LibArchiveSupport.extract(file, ctx)
-        "zip", "jar", "aar", "war", "ear" -> extractZip(file, ctx)
+        "zip", "jar", "aar", "war", "ear" -> extractZipSmart(file, ctx)
         "tar", "tgz" -> extractTar(file, ctx)
         "gz", "bz2", "xz" ->
             if (file.nameWithoutExtension.endsWith(".tar", ignoreCase = true)) extractTar(file, ctx)
@@ -247,6 +325,12 @@ object ArchiveManager {
         openTarStream(file, compression).use { input -> ctx.write(out) { input.read(it) } }
         ctx.done(name)
         return ctx.count
+    }
+
+    // ZIP chiffré (AES, ZipCrypto) : libarchive ; sinon lecteur Java
+    private fun extractZipSmart(file: File, ctx: ExtractContext): Int {
+        val encrypted = runCatching { LibArchiveSupport.hasEncryptedEntries(file) }.getOrDefault(false)
+        return if (encrypted) LibArchiveSupport.extract(file, ctx) else extractZip(file, ctx)
     }
 
     private fun extractZip(file: File, ctx: ExtractContext): Int {
@@ -330,7 +414,7 @@ object ArchiveManager {
     } catch (_: Exception) { emptyList() }
 
     private fun extract7z(file: File, ctx: ExtractContext): Int {
-        SevenZFile(file).use { sz ->
+        (if (ctx.password.isNullOrEmpty()) SevenZFile(file) else SevenZFile(file, ctx.password.toCharArray())).use { sz ->
             var e = sz.nextEntry
             while (e != null) {
                 if (e.isDirectory) {
