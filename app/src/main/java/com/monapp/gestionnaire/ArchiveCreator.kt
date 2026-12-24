@@ -626,6 +626,13 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
 }
 
 @Composable
+private fun SectionTitle(text: String) {
+    Spacer(Modifier.height(18.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
 private fun PackOptionsDialog(
     baseDir: File,
     suggestedName: String,
@@ -634,7 +641,6 @@ private fun PackOptionsDialog(
     onDismiss: () -> Unit,
     onConfirm: (File, PackFormat, PackLevel, String, String?, Long?) -> Unit
 ) {
-    val context = LocalContext.current
     val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     var format by remember { mutableStateOf(PackFormat.ZIP) }
@@ -644,6 +650,7 @@ private fun PackOptionsDialog(
     var base by remember { mutableStateOf(if (canExtractTo(baseDir)) BaseKind.HERE else BaseKind.DOWNLOADS) }
     var custom by remember { mutableStateOf<File?>(null) }
     var showPicker by remember { mutableStateOf(false) }
+    var formatMenu by remember { mutableStateOf(false) }
     var split by remember { mutableStateOf(false) }
     var sizeText by remember { mutableStateOf("100") }
     var unitGb by remember { mutableStateOf(false) }
@@ -663,168 +670,252 @@ private fun PackOptionsDialog(
     val splitOk = !split || partBytes != null
     val levelUsed = format != PackFormat.TAR && format != PackFormat.ISO
 
-    AlertDialog(
+    val recap = buildString {
+        append(format.title)
+        if (levelUsed) append(" · ").append(level.title)
+        if (format == PackFormat.ZIP && password.isNotEmpty()) append(" · mot de passe")
+        if (split && sizeValue != null) append(" · volumes de ").append(sizeValue).append(if (unitGb) " Go" else " Mo")
+        if (destDir != null) append("\n").append(File(destDir, cleanName + format.ext).absolutePath)
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Créer l'archive") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text("Nom de l'archive") },
-                    suffix = { Text(format.ext) },
-                    isError = !nameOk,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("Format", style = MaterialTheme.typography.labelLarge)
-                PackFormat.values().forEach { f ->
-                    val ok = !f.single || singleFileOk
-                    OptionRow(
-                        selected = format == f,
-                        title = f.title,
-                        subtitle = if (ok) f.note else "${f.note} (sélectionnez un seul fichier)",
-                        enabled = ok,
-                        onClick = { format = f }
-                    )
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Options de l'archive", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Text(
-                    "RAR : création impossible, ce format est fermé et réservé à WinRAR.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
                 )
-                if (levelUsed) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("Compression", style = MaterialTheme.typography.labelLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PackLevel.values().forEach { l ->
-                            Row(
-                                modifier = Modifier
-                                    .clickable { level = l }
-                                    .padding(end = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(selected = level == l, onClick = { level = l })
-                                Text(l.title, style = MaterialTheme.typography.bodySmall)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    SectionTitle("Nom")
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("Nom de l'archive") },
+                        suffix = { Text(format.ext) },
+                        isError = !nameOk,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    SectionTitle("Format")
+                    Box {
+                        OutlinedButton(
+                            onClick = { formatMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "${format.title} — ${format.note}",
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                            PackFormat.values().forEach { f ->
+                                val ok = !f.single || singleFileOk
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(f.title)
+                                            Text(
+                                                if (ok) f.note else "${f.note} (sélectionnez un seul fichier)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    enabled = ok,
+                                    onClick = {
+                                        format = f
+                                        formatMenu = false
+                                    }
+                                )
                             }
                         }
                     }
-                }
-                if (format == PackFormat.ZIP) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        singleLine = true,
-                        label = { Text("Mot de passe (facultatif)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Text(
-                        "Chiffrement AES-256. Certains outils (explorateur Windows) ne l'ouvrent pas : utilisez 7-Zip.",
+                        "RAR : création impossible, ce format est fermé et réservé à WinRAR.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Diviser en volumes",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Switch(checked = split, onCheckedChange = { split = it })
-                }
-                if (split) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+
+                    if (levelUsed) {
+                        SectionTitle("Compression")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PackLevel.values().forEach { l ->
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { level = l }
+                                        .padding(end = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = level == l, onClick = { level = l })
+                                    Text(l.title, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    if (format == PackFormat.ZIP) {
+                        SectionTitle("Mot de passe (facultatif)")
                         OutlinedTextField(
-                            value = sizeText,
-                            onValueChange = { sizeText = it.filter { c -> c.isDigit() }.take(6) },
+                            value = password,
+                            onValueChange = { password = it },
                             singleLine = true,
-                            label = { Text("Taille d'un volume") },
-                            isError = !splitOk,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
+                            label = { Text("Mot de passe") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Row(
-                            modifier = Modifier.clickable { unitGb = false },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = !unitGb, onClick = { unitGb = false })
-                            Text("Mo", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(
-                            modifier = Modifier.clickable { unitGb = true },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = unitGb, onClick = { unitGb = true })
-                            Text("Go", style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text(
+                            "Chiffrement AES-256. Certains outils (explorateur Windows) ne l'ouvrent pas : utilisez 7-Zip.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Row {
-                        TextButton(onClick = { sizeText = "100"; unitGb = false }) { Text("100 Mo") }
-                        TextButton(onClick = { sizeText = "700"; unitGb = false }) { Text("700 Mo") }
-                        TextButton(onClick = { sizeText = "1"; unitGb = true }) { Text("1 Go") }
-                        TextButton(onClick = { sizeText = "3900"; unitGb = false }) { Text("FAT32") }
+
+                    SectionTitle("Taille des volumes")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Diviser en plusieurs volumes", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (split) "Activé" else "Désactivé : un seul fichier",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = split, onCheckedChange = { split = it })
                     }
-                    Text(
-                        "Volumes : nom.ext.001, .002… Pour les rouvrir, ouvrez le .001 dans l'application (ou joignez-les avec 7-Zip). Gardez-les tous dans le même dossier.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (split) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = sizeText,
+                                onValueChange = { sizeText = it.filter { c -> c.isDigit() }.take(6) },
+                                singleLine = true,
+                                label = { Text("Taille d'un volume") },
+                                isError = !splitOk,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Row(
+                                modifier = Modifier.clickable { unitGb = false },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = !unitGb, onClick = { unitGb = false })
+                                Text("Mo", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Row(
+                                modifier = Modifier.clickable { unitGb = true },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = unitGb, onClick = { unitGb = true })
+                                Text("Go", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        Row {
+                            TextButton(onClick = { sizeText = "100"; unitGb = false }) { Text("100 Mo") }
+                            TextButton(onClick = { sizeText = "700"; unitGb = false }) { Text("700 Mo") }
+                            TextButton(onClick = { sizeText = "1"; unitGb = true }) { Text("1 Go") }
+                            TextButton(onClick = { sizeText = "3900"; unitGb = false }) { Text("FAT32") }
+                        }
+                        Text(
+                            "Les volumes s'appellent nom.ext.001, .002… Pour les rouvrir, ouvrez le .001 dans l'application (ou joignez-les avec 7-Zip). Gardez-les tous dans le même dossier.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    SectionTitle("Enregistrer dans")
+                    OptionRow(
+                        selected = base == BaseKind.HERE,
+                        title = "Dossier actuel",
+                        subtitle = if (canExtractTo(baseDir)) baseDir.absolutePath else "Lecture seule",
+                        enabled = canExtractTo(baseDir),
+                        onClick = { base = BaseKind.HERE }
                     )
+                    OptionRow(
+                        selected = base == BaseKind.DOWNLOADS,
+                        title = "Téléchargements",
+                        subtitle = downloads.absolutePath,
+                        onClick = { base = BaseKind.DOWNLOADS }
+                    )
+                    OptionRow(
+                        selected = base == BaseKind.CUSTOM,
+                        title = "Choisir un dossier…",
+                        subtitle = custom?.absolutePath ?: "Aucun dossier choisi",
+                        onClick = {
+                            base = BaseKind.CUSTOM
+                            showPicker = true
+                        }
+                    )
+                    if (destDir != null && !writable) {
+                        Text(
+                            "Ce dossier n'est pas modifiable.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Enregistrer dans", style = MaterialTheme.typography.labelLarge)
-                OptionRow(
-                    selected = base == BaseKind.HERE,
-                    title = "Dossier actuel",
-                    subtitle = if (canExtractTo(baseDir)) baseDir.absolutePath else "Lecture seule",
-                    enabled = canExtractTo(baseDir),
-                    onClick = { base = BaseKind.HERE }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
                 )
-                OptionRow(
-                    selected = base == BaseKind.DOWNLOADS,
-                    title = "Téléchargements",
-                    subtitle = downloads.absolutePath,
-                    onClick = { base = BaseKind.DOWNLOADS }
-                )
-                OptionRow(
-                    selected = base == BaseKind.CUSTOM,
-                    title = "Choisir un dossier…",
-                    subtitle = custom?.absolutePath ?: "Aucun dossier choisi",
-                    onClick = {
-                        base = BaseKind.CUSTOM
-                        showPicker = true
-                    }
-                )
-                if (destDir != null && !writable) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        "Ce dossier n'est pas modifiable.",
+                        recap,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val f = if (format.single && !singleFileOk) PackFormat.ZIP else format
+                            destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }, partBytes) }
+                        },
+                        enabled = writable && nameOk && splitOk,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Créer l'archive") }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = writable && nameOk && splitOk,
-                onClick = {
-                    val f = if (format.single && !singleFileOk) PackFormat.ZIP else format
-                    destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }, partBytes) }
-                }
-            ) { Text("Créer") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
-    )
+        }
+    }
 
     if (showPicker) {
         FolderPickerDialog(
