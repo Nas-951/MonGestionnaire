@@ -71,6 +71,10 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var archivePassword by remember { mutableStateOf<String?>(null) }
+    var askPassword by remember { mutableStateOf(false) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+    var checkingPassword by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showOptions by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
@@ -87,8 +91,18 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(file.absolutePath) {
-        val res = withContext(Dispatchers.IO) { runCatching { ArchiveManager.list(file) } }
+    LaunchedEffect(file.absolutePath, archivePassword) {
+        val pw = archivePassword
+        if (pw == null) {
+            val encrypted = withContext(Dispatchers.IO) {
+                runCatching { ArchiveManager.needsPassword(file) }.getOrDefault(false)
+            }
+            if (encrypted) {
+                askPassword = true
+                return@LaunchedEffect
+            }
+        }
+        val res = withContext(Dispatchers.IO) { runCatching { ArchiveManager.list(file, pw) } }
         loadError = res.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
         val list = res.getOrDefault(emptyList())
         entries = list
@@ -146,7 +160,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                     currentName = name
                 },
                 isCancelled = { cancelFlag.get() },
-                password = password
+                password = password ?: archivePassword
             )
             val r = withContext(Dispatchers.IO) {
                 runCatching {
@@ -403,6 +417,63 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
             dismissButton = {
                 TextButton(onClick = { cancelFlag.set(true) }) { Text("Annuler") }
             }
+        )
+    }
+
+    if (askPassword) {
+        var pw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Archive protégée") },
+            text = {
+                Column {
+                    Text(
+                        "Entrez le mot de passe pour ouvrir « ${file.name} ».",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = {
+                            pw = it
+                            passwordError = null
+                        },
+                        singleLine = true,
+                        label = { Text("Mot de passe") },
+                        isError = passwordError != null,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (passwordError != null) {
+                        Text(
+                            passwordError ?: "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pw.isNotEmpty() && !checkingPassword,
+                    onClick = {
+                        checkingPassword = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { ArchiveManager.checkPassword(file, pw) }.getOrDefault(true)
+                            }
+                            checkingPassword = false
+                            if (ok) {
+                                askPassword = false
+                                archivePassword = pw
+                            } else {
+                                passwordError = "Mot de passe incorrect."
+                            }
+                        }
+                    }
+                ) { Text(if (checkingPassword) "Vérification…" else "Ouvrir") }
+            },
+            dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } }
         )
     }
 

@@ -411,8 +411,24 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
         }
     }
 
-    FullScreenDialog(onDismissRequest = { if (!running) onClose() }) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    FullScreenDialog(onDismissRequest = { if (showOptions) showOptions = false else if (!running) onClose() }) {
+        if (showOptions) {
+        val onlyOneFile = selectedFiles.size == 1 && selectedFiles[0].isFile
+        val suggested = if (selectedFiles.size == 1) {
+            if (selectedFiles[0].isFile) selectedFiles[0].nameWithoutExtension else selectedFiles[0].name
+        } else {
+            baseDir.name.ifEmpty { "archive" }
+        }
+        PackOptionsPage(
+            baseDir = baseDir,
+            suggestedName = suggested,
+            singleFileOk = onlyOneFile,
+            summary = summary,
+            onDismiss = { showOptions = false },
+            onConfirm = { dest, format, level, name, pw, part -> start(dest, format, level, name, pw, part) }
+        )
+            } else {
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -515,24 +531,10 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
                     Text("Continuer (${selectedFiles.size})…")
                 }
             }
+        }
     }
 
-    if (showOptions) {
-        val onlyOneFile = selectedFiles.size == 1 && selectedFiles[0].isFile
-        val suggested = if (selectedFiles.size == 1) {
-            if (selectedFiles[0].isFile) selectedFiles[0].nameWithoutExtension else selectedFiles[0].name
-        } else {
-            baseDir.name.ifEmpty { "archive" }
-        }
-        PackOptionsDialog(
-            baseDir = baseDir,
-            suggestedName = suggested,
-            singleFileOk = onlyOneFile,
-            summary = summary,
-            onDismiss = { showOptions = false },
-            onConfirm = { dest, format, level, name, pw, part -> start(dest, format, level, name, pw, part) }
-        )
-    }
+
 
     if (running) {
         val fraction = if (totalBytes > 0) (progressBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
@@ -631,7 +633,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun PackOptionsDialog(
+private fun PackOptionsPage(
     baseDir: File,
     suggestedName: String,
     singleFileOk: Boolean,
@@ -692,8 +694,7 @@ private fun PackOptionsDialog(
         if (destDir != null) append("\n").append(File(destDir, cleanName + format.ext).absolutePath)
     }
 
-    FullScreenDialog(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -782,42 +783,6 @@ private fun PackOptionsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (levelUsed) {
-                        SectionTitle("Compression")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            PackLevel.values().forEach { l ->
-                                Row(
-                                    modifier = Modifier
-                                        .clickable { level = l }
-                                        .padding(end = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = level == l, onClick = { level = l })
-                                    Text(l.title, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-
-                    if (format == PackFormat.ZIP) {
-                        SectionTitle("Mot de passe (facultatif)")
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            singleLine = true,
-                            label = { Text("Mot de passe") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = doneActions,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "Chiffrement AES-256. Certains outils (explorateur Windows) ne l'ouvrent pas : utilisez 7-Zip.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
                     SectionTitle("Taille des volumes")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -870,6 +835,42 @@ private fun PackOptionsDialog(
                         }
                         Text(
                             "Les volumes s'appellent nom.ext.001, .002… Pour les rouvrir, ouvrez le .001 dans l'application (ou joignez-les avec 7-Zip). Gardez-les tous dans le même dossier.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (levelUsed) {
+                        SectionTitle("Compression")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PackLevel.values().forEach { l ->
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { level = l }
+                                        .padding(end = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = level == l, onClick = { level = l })
+                                    Text(l.title, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    if (format == PackFormat.ZIP) {
+                        SectionTitle("Mot de passe (facultatif)")
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            singleLine = true,
+                            label = { Text("Mot de passe") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = doneActions,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Chiffrement AES-256. Certains outils (explorateur Windows) ne l'ouvrent pas : utilisez 7-Zip.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -938,7 +939,6 @@ private fun PackOptionsDialog(
                     ) { Text("Créer l'archive") }
                 }
             }
-    }
 
     if (showPicker) {
         FolderPickerDialog(

@@ -80,6 +80,30 @@ object LibArchiveSupport {
         }
     }
 
+    /** Teste le mot de passe en lisant le début du premier fichier chiffré. */
+    fun passwordOk(file: File, password: String): Boolean {
+        val archive = open(file, password)
+        try {
+            val buf = java.nio.ByteBuffer.allocateDirect(64)
+            while (true) {
+                val entry = Archive.readNextHeader(archive)
+                if (entry == 0L) return true
+                val type = fileType(entry)
+                if (type != null && (type and 0xF000) != AE_IFMT_REG) continue
+                if (!LaEntry.isEncrypted(entry)) continue
+                return try {
+                    Archive.readData(archive, buf)
+                    true
+                } catch (e: Throwable) {
+                    val m = (errorText(archive) ?: e.message ?: "")
+                    !(m.contains("assphrase", true) || m.contains("assword", true) || m.contains("ecrypt", true))
+                }
+            }
+        } finally {
+            runCatching { Archive.free(archive) }
+        }
+    }
+
     fun list(file: File, password: String? = null): List<ArchiveEntry> {
         val archive = open(file, password)
         try {

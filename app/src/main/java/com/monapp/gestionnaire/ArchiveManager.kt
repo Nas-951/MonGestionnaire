@@ -225,7 +225,56 @@ object ArchiveManager {
         }
     }
 
-    fun list(file: File): List<ArchiveEntry> = listReal(resolve(file))
+    fun list(file: File, password: String? = null): List<ArchiveEntry> {
+        val real = resolve(file)
+        if (password.isNullOrEmpty()) return listReal(real)
+        return when (real.extension.lowercase()) {
+            // L'index d'un ZIP n'est pas chiffré : la lecture normale suffit
+            "zip", "jar", "aar", "war", "ear" -> listReal(real)
+            "7z" -> list7z(real, password)
+            else -> LibArchiveSupport.list(real, password)
+        }
+    }
+
+    /** Vrai si l'archive est protégée par un mot de passe. */
+    fun needsPassword(file: File): Boolean {
+        val real = resolve(file)
+        if (real.extension.equals("7z", ignoreCase = true)) {
+            return try {
+                SevenZFile(real).use { sz ->
+                    var e = sz.nextEntry
+                    while (e != null) {
+                        if (!e.isDirectory && e.size > 0) {
+                            sz.read()
+                            return false
+                        }
+                        e = sz.nextEntry
+                    }
+                    false
+                }
+            } catch (e: Throwable) {
+                val m = e.message ?: ""
+                m.contains("ncrypt", true) || m.contains("assword", true)
+            }
+        }
+        return try {
+            LibArchiveSupport.hasEncryptedEntries(real)
+        } catch (e: Throwable) {
+            val m = e.message ?: ""
+            m.contains("assphrase", true) || m.contains("ncrypt", true) || m.contains("assword", true)
+        }
+    }
+
+    /** Vérifie un mot de passe sans extraire l'archive (7z : non vérifiable, accepté). */
+    fun checkPassword(file: File, password: String): Boolean {
+        val real = resolve(file)
+        if (real.extension.equals("7z", ignoreCase = true)) return true
+        return try {
+            LibArchiveSupport.passwordOk(real, password)
+        } catch (_: Throwable) {
+            true
+        }
+    }
 
     fun extract(file: File, ctx: ExtractContext): Int = extractReal(resolve(file), ctx)
 
@@ -407,8 +456,8 @@ object ArchiveManager {
         return ctx.count
     }
 
-    private fun list7z(file: File): List<ArchiveEntry> = try {
-        SevenZFile(file).use { sz ->
+    private fun list7z(file: File, password: String? = null): List<ArchiveEntry> = try {
+        (if (password.isNullOrEmpty()) SevenZFile(file) else SevenZFile(file, password.toCharArray())).use { sz ->
             sz.entries.filterNotNull().map { e ->
                 ArchiveEntry(e.name, e.isDirectory, e.size)
             }
