@@ -42,15 +42,15 @@ private data class ExtractOutcome(
     val cancelled: Boolean
 )
 
-private enum class BaseKind { HERE, DOWNLOADS, CUSTOM }
+internal enum class BaseKind { HERE, DOWNLOADS, CUSTOM }
 
-private fun nearestExisting(f: File): File? {
+internal fun nearestExisting(f: File): File? {
     var c: File? = f
     while (c != null && !c.exists()) c = c.parentFile
     return c
 }
 
-private fun canExtractTo(dir: File): Boolean {
+internal fun canExtractTo(dir: File): Boolean {
     val e = nearestExisting(dir) ?: return false
     return e.isDirectory && e.canWrite()
 }
@@ -450,7 +450,7 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
 }
 
 @Composable
-private fun OptionRow(
+internal fun OptionRow(
     selected: Boolean,
     title: String,
     subtitle: String? = null,
@@ -632,7 +632,7 @@ private fun ExtractOptionsDialog(
 }
 
 @Composable
-private fun FolderPickerDialog(start: File?, onDismiss: () -> Unit, onPick: (File) -> Unit) {
+internal fun FolderPickerDialog(start: File?, onDismiss: () -> Unit, onPick: (File) -> Unit) {
     val context = LocalContext.current
     val storageRoot = remember { Environment.getExternalStorageDirectory() }
     var current by remember { mutableStateOf(start?.takeIf { it.isDirectory } ?: storageRoot) }

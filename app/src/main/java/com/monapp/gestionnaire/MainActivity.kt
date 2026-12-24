@@ -458,6 +458,7 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     var renameText by remember { mutableStateOf("") }
 
     var archiveTarget by remember { mutableStateOf<File?>(null) }
+    var compressTarget by remember { mutableStateOf<File?>(null) }
     var imageTarget by remember { mutableStateOf<File?>(null) }
     var mediaTarget by remember { mutableStateOf<File?>(null) }
     var editorTarget by remember { mutableStateOf<File?>(null) }
@@ -1305,6 +1306,13 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                     }
 
                     TextButton(onClick = {
+                        selectedFileForAction = null
+                        compressTarget = file
+                    }) {
+                        Text("Compresser…")
+                    }
+
+                    TextButton(onClick = {
                         clipboard = ClipboardState(file, ClipboardAction.COPY)
                         selectedFileForAction = null
                         Toast.makeText(context, "Pr\u00eat \u00e0 copier", Toast.LENGTH_SHORT).show()
@@ -1498,6 +1506,13 @@ fun FileManagerApp(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     archiveTarget?.let { arch ->
         ArchiveViewerScreen(file = arch, onClose = {
             archiveTarget = null
+            refreshTrigger++
+        })
+    }
+
+    compressTarget?.let { t ->
+        CompressScreen(target = t, onClose = {
+            compressTarget = null
             refreshTrigger++
         })
     }
