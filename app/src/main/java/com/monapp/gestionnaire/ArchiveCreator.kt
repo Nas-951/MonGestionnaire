@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -408,12 +411,8 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!running) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+    FullScreenDialog(onDismissRequest = { if (!running) onClose() }) {
+        Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -516,7 +515,6 @@ fun CompressScreen(target: File, onClose: () -> Unit) {
                     Text("Continuer (${selectedFiles.size})…")
                 }
             }
-        }
     }
 
     if (showOptions) {
@@ -670,6 +668,22 @@ private fun PackOptionsDialog(
     val splitOk = !split || partBytes != null
     val levelUsed = format != PackFormat.TAR && format != PackFormat.ISO
 
+    val focus = LocalFocusManager.current
+    val doneActions = KeyboardActions(onDone = { focus.clearFocus() })
+    val reason: String? = when {
+        !nameOk -> "Nom d'archive invalide."
+        !splitOk -> "Indiquez la taille d'un volume (nombre supérieur à 0)."
+        destDir == null -> "Choisissez un dossier de destination."
+        !writable -> "Ce dossier n'est pas modifiable : choisissez-en un autre."
+        else -> null
+    }
+    val canCreate = reason == null
+
+    fun create() {
+        val f = if (format.single && !singleFileOk) PackFormat.ZIP else format
+        destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }, partBytes) }
+    }
+
     val recap = buildString {
         append(format.title)
         if (levelUsed) append(" · ").append(level.title)
@@ -678,12 +692,8 @@ private fun PackOptionsDialog(
         if (destDir != null) append("\n").append(File(destDir, cleanName + format.ext).absolutePath)
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+    FullScreenDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -701,6 +711,7 @@ private fun PackOptionsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    TextButton(onClick = { create() }, enabled = canCreate) { Text("Créer") }
                 }
                 Box(
                     modifier = Modifier
@@ -723,6 +734,8 @@ private fun PackOptionsDialog(
                         label = { Text("Nom de l'archive") },
                         suffix = { Text(format.ext) },
                         isError = !nameOk,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = doneActions,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -793,6 +806,8 @@ private fun PackOptionsDialog(
                             onValueChange = { password = it },
                             singleLine = true,
                             label = { Text("Mot de passe") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = doneActions,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -824,7 +839,11 @@ private fun PackOptionsDialog(
                                 singleLine = true,
                                 label = { Text("Taille d'un volume") },
                                 isError = !splitOk,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = doneActions,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -903,24 +922,31 @@ private fun PackOptionsDialog(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (reason != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            reason,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = {
-                            val f = if (format.single && !singleFileOk) PackFormat.ZIP else format
-                            destDir?.let { onConfirm(it, f, level, cleanName, password.ifEmpty { null }, partBytes) }
-                        },
-                        enabled = writable && nameOk && splitOk,
+                        onClick = { create() },
+                        enabled = canCreate,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Créer l'archive") }
                 }
             }
-        }
     }
 
     if (showPicker) {
         FolderPickerDialog(
             start = custom,
-            onDismiss = { showPicker = false },
+            onDismiss = {
+                showPicker = false
+                if (custom == null) base = if (canExtractTo(baseDir)) BaseKind.HERE else BaseKind.DOWNLOADS
+            },
             onPick = {
                 custom = it
                 base = BaseKind.CUSTOM

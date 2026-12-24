@@ -8,6 +8,8 @@ package com.monapp.gestionnaire
  * ============================================================
  */
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
@@ -643,7 +645,7 @@ class Iso9660Reader(private val file: File) {
 fun ImageViewerScreen(file: File, onClose: () -> Unit) {
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Box(
             modifier = Modifier
@@ -661,6 +663,7 @@ fun ImageViewerScreen(file: File, onClose: () -> Unit) {
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(16.dp)
             )
             IconButton(
@@ -700,12 +703,13 @@ fun MediaPlayerScreen(file: File, onClose: () -> Unit) {
 
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .systemBarsPadding()
         ) {
             if (isVideo) {
                 AndroidView(

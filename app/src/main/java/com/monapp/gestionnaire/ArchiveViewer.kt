@@ -167,12 +167,8 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!running) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+    FullScreenDialog(onDismissRequest = { if (!running) onClose() }) {
+        Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -356,7 +352,6 @@ fun ArchiveViewerScreen(file: File, onClose: () -> Unit) {
                     Text("Extraire (${selectedFiles.size})…")
                 }
             }
-        }
     }
 
     if (showOptions) {
@@ -572,6 +567,13 @@ private fun ExtractOptionsDialog(
                     color = if (writable) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.error
                 )
+                if (dest == null) {
+                    Text(
+                        "Choisissez un dossier de destination.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (dest != null && !writable) {
                     Text(
                         "Ce dossier n'est pas modifiable.",
@@ -629,7 +631,10 @@ private fun ExtractOptionsDialog(
     if (showPicker) {
         FolderPickerDialog(
             start = custom,
-            onDismiss = { showPicker = false },
+            onDismiss = {
+                showPicker = false
+                if (custom == null) base = if (canExtractTo(parent)) BaseKind.HERE else BaseKind.DOWNLOADS
+            },
             onPick = {
                 custom = it
                 base = BaseKind.CUSTOM
